@@ -1,0 +1,14 @@
+{
+  "name": "Receipt Photobooth",
+  "short_name": "Photobooth",
+  "description": "Capture, dither, and print photos to a thermal receipt printer.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fefcf8",
+  "theme_color": "#3d2817",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

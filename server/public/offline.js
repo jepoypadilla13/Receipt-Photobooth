@@ -1,0 +1,398 @@
+// Receipt Photobooth — offline engine
+// Client-side dithering + ESC/POS rendering + IndexedDB cache + upload queue.
+// Single global: window.PhotoboothOffline
+(function (global) {
+  /* ─────────── ESC/POS primitives ─────────── */
+  const ESC = 0x1b, GS = 0x1d, LF = 0x0a;
+  const u = (...bytes) => new Uint8Array(bytes);
+  const concat = (...arrs) => {
+    let n = 0;
+    for (const a of arrs) n += a.length;
+    const out = new Uint8Array(n);
+    let off = 0;
+    for (const a of arrs) { out.set(a, off); off += a.length; }
+    return out;
+  };
+  const E = {
+    init:   () => u(ESC, 0x40),
+    align:  (a) => u(ESC, 0x61, a),
+    bold:   (on) => u(ESC, 0x45, on ? 1 : 0),
+    double: (on) => u(GS, 0x21, on ? 0x11 : 0x00),
+    feed:   (n = 1) => new Uint8Array(new Array(n).fill(LF)),
+    cut:    () => u(GS, 0x56, 0x42, 0x00),
+  };
+  const ALIGN_MAP = { left: 0, center: 1, right: 2 };
+
+  function textBytes(str) {
+    const s = String(str || '');
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      out[i] = c < 256 ? c : 63;
+    }
+    return out;
+  }
+
+  function bitmapBlock(rows, height, bytesPerRow) {
+    const header = u(
+      GS, 0x76, 0x30, 0x00,
+      bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+      height & 0xff, (height >> 8) & 0xff,
+    );
+    const data = new Uint8Array(rows.length * bytesPerRow);
+    for (let i = 0; i < rows.length; i++) data.set(rows[i], i * bytesPerRow);
+    return concat(header, data);
+  }
+
+  /* ─────────── Image processing (canvas-based) ─────────── */
+  function normalizePaperWidth(w) {
+    const n = Number(w) || 576;
+    return n <= 384 ? 384 : 576;
+  }
+
+  async function loadImage(blob) {
+    if (typeof createImageBitmap === 'function') {
+      try { return await createImageBitmap(blob); } catch {}
+    }
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
+    });
+  }
+
+  async function ditherToBitmapBytes(blob, paperWidth) {
+    const img = await loadImage(blob);
+    const srcW = img.width || img.naturalWidth;
+    const srcH = img.height || img.naturalHeight;
+    const targetW = paperWidth;
+    const targetH = Math.max(1, Math.round(srcH * targetW / srcW));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+    const { data } = ctx.getImageData(0, 0, targetW, targetH);
+
+    // Grayscale + normalize + contrast (mirror of server's pipeline)
+    const gray = new Float32Array(targetW * targetH);
+    let minV = 255, maxV = 0;
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+      const g = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      gray[p] = g;
+      if (g < minV) minV = g;
+      if (g > maxV) maxV = g;
+    }
+    const range = (maxV - minV) || 1;
+    for (let i = 0; i < gray.length; i++) {
+      const stretched = (gray[i] - minV) * 255 / range;
+      const boosted = stretched * 1.15 - 18;
+      gray[i] = boosted < 0 ? 0 : boosted > 255 ? 255 : boosted;
+    }
+
+    // Floyd-Steinberg dither
+    const w = targetW, h = targetH;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        const old = gray[idx];
+        const nw = old < 128 ? 0 : 255;
+        gray[idx] = nw;
+        const err = old - nw;
+        if (x + 1 < w)                gray[idx + 1]             += err * 7 / 16;
+        if (y + 1 < h && x > 0)       gray[(y + 1) * w + x - 1] += err * 3 / 16;
+        if (y + 1 < h)                gray[(y + 1) * w + x]     += err * 5 / 16;
+        if (y + 1 < h && x + 1 < w)   gray[(y + 1) * w + x + 1] += err * 1 / 16;
+      }
+    }
+
+    const bytesPerRow = Math.ceil(w / 8);
+    const rows = new Array(h);
+    for (let y = 0; y < h; y++) {
+      const row = new Uint8Array(bytesPerRow);
+      for (let x = 0; x < w; x++) {
+        if (gray[y * w + x] < 128) {
+          row[x >> 3] |= 1 << (7 - (x & 7));
+        }
+      }
+      rows[y] = row;
+    }
+    return bitmapBlock(rows, h, bytesPerRow);
+  }
+
+  /* ─────────── Template renderer ─────────── */
+  function renderText(b) {
+    const align = ALIGN_MAP[b.align] ?? 1;
+    const parts = [E.align(align)];
+    if (b.bold)   parts.push(E.bold(true));
+    if (b.double) parts.push(E.double(true));
+    parts.push(textBytes(b.text || ''));
+    if (b.double) parts.push(E.double(false));
+    if (b.bold)   parts.push(E.bold(false));
+    parts.push(E.feed(1));
+    return concat(...parts);
+  }
+
+  function renderSeparator(b, paperWidth) {
+    const ch = (b.char || '-').slice(0, 1);
+    const cols = paperWidth >= 576 ? 48 : 32;
+    return concat(E.align(1), textBytes(ch.repeat(cols)), E.feed(1));
+  }
+
+  function renderFeed(b) {
+    const lines = Math.max(1, Math.min(8, Number(b.lines) || 1));
+    return E.feed(lines);
+  }
+
+  async function renderLogo(logoBlob, paperWidth) {
+    if (!logoBlob) return new Uint8Array(0);
+    const bytes = await ditherToBitmapBytes(logoBlob, paperWidth);
+    return concat(E.align(1), bytes, E.feed(1));
+  }
+
+  function defaultTemplate(s) {
+    const blocks = [];
+    if (s.eventName) blocks.push({ type: 'text', text: s.eventName, align: 'center', bold: true });
+    if (s.subtitle)  blocks.push({ type: 'text', text: s.subtitle, align: 'center' });
+    blocks.push({ type: 'separator' });
+    blocks.push({ type: 'photo' });
+    blocks.push({ type: 'separator' });
+    if (s.footer)    blocks.push({ type: 'text', text: s.footer, align: 'center' });
+    blocks.push({ type: 'feed', lines: 4 });
+    return blocks;
+  }
+
+  async function renderTemplate(blocks, ctx, paperWidth) {
+    const parts = [E.init()];
+    for (const b of blocks) {
+      switch (b.type) {
+        case 'text':      parts.push(renderText(b)); break;
+        case 'separator': parts.push(renderSeparator(b, paperWidth)); break;
+        case 'feed':      parts.push(renderFeed(b)); break;
+        case 'logo':      parts.push(await renderLogo(ctx.logoBlob, paperWidth)); break;
+        case 'photo':     if (ctx.photoBytes) parts.push(concat(E.align(1), ctx.photoBytes)); break;
+      }
+    }
+    parts.push(E.cut());
+    return concat(...parts);
+  }
+
+  /* ─────────── Multi-photo composites (strip + grid) ─────────── */
+  function canvasToBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob(b => b ? resolve(b) : reject(new Error('toBlob failed')), 'image/jpeg', 0.92);
+    });
+  }
+
+  async function compositeStrip(blobs, paperWidth) {
+    const width = normalizePaperWidth(paperWidth);
+    const gap = 8;
+    const imgs = [];
+    for (const b of blobs) imgs.push(await loadImage(b));
+    const sized = imgs.map(img => {
+      const sw = img.width || img.naturalWidth;
+      const sh = img.height || img.naturalHeight;
+      return { img, w: width, h: Math.max(1, Math.round(sh * width / sw)) };
+    });
+    const totalH = sized.reduce((s, x) => s + x.h, 0) + gap * (sized.length - 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = totalH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, totalH);
+    let y = 0;
+    for (const s of sized) {
+      ctx.drawImage(s.img, 0, y, s.w, s.h);
+      y += s.h + gap;
+    }
+    return canvasToBlob(canvas);
+  }
+
+  async function compositeGrid(blobs, paperWidth) {
+    if (blobs.length !== 4) throw new Error('Grid requires exactly 4 photos');
+    const width = normalizePaperWidth(paperWidth);
+    const gap = 8;
+    const cell = Math.floor((width - gap) / 2);
+    const imgs = [];
+    for (const b of blobs) imgs.push(await loadImage(b));
+    const totalH = cell * 2 + gap;
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = totalH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, totalH);
+    const positions = [
+      [0,           0],
+      [cell + gap,  0],
+      [0,           cell + gap],
+      [cell + gap,  cell + gap],
+    ];
+    for (let i = 0; i < 4; i++) {
+      // cover-fit each image into the cell square (centred crop)
+      const img = imgs[i];
+      const sw = img.width || img.naturalWidth;
+      const sh = img.height || img.naturalHeight;
+      const scale = Math.max(cell / sw, cell / sh);
+      const dw = sw * scale, dh = sh * scale;
+      const [dx, dy] = positions[i];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(dx, dy, cell, cell);
+      ctx.clip();
+      ctx.drawImage(img, dx + (cell - dw) / 2, dy + (cell - dh) / 2, dw, dh);
+      ctx.restore();
+    }
+    return canvasToBlob(canvas);
+  }
+
+  async function buildReceipt(photoBlob, settings, logoBlob) {
+    const paperWidth = normalizePaperWidth(settings.paperWidth);
+    const photoBytes = await ditherToBitmapBytes(photoBlob, paperWidth);
+    const blocks = (Array.isArray(settings.template) && settings.template.length)
+      ? settings.template
+      : defaultTemplate(settings);
+    return renderTemplate(blocks, { photoBytes, logoBlob }, paperWidth);
+  }
+
+  /* ─────────── IndexedDB cache ─────────── */
+  const DB_NAME = 'photobooth';
+  const DB_VERSION = 1;
+
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('kv'))    db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('queue')) db.createObjectStore('queue', { keyPath: 'id', autoIncrement: true });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function kvGet(key) {
+    const db = await openDb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readonly');
+      const r = tx.objectStore('kv').get(key);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function kvSet(key, value) {
+    const db = await openDb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(value, key);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function queueAdd(item) {
+    const db = await openDb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('queue', 'readwrite');
+      const r = tx.objectStore('queue').add(item);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function queueList() {
+    const db = await openDb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('queue', 'readonly');
+      const r = tx.objectStore('queue').getAll();
+      r.onsuccess = () => res(r.result || []);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function queueRemove(id) {
+    const db = await openDb();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('queue', 'readwrite');
+      tx.objectStore('queue').delete(id);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+
+  /* ─────────── Sync ─────────── */
+  async function refreshCacheFromServer() {
+    try {
+      const r = await fetch('/api/settings', { cache: 'no-store' });
+      if (r.ok) await kvSet('settings', await r.json());
+    } catch {}
+    try {
+      const r = await fetch('/api/logo', { cache: 'no-store' });
+      const meta = r.ok ? await r.json() : { exists: false };
+      if (meta.exists) {
+        const b = await fetch('/uploads/_logo.png?t=' + Date.now(), { cache: 'no-store' });
+        if (b.ok) await kvSet('logo', await b.blob());
+      } else {
+        await kvSet('logo', null);
+      }
+    } catch {}
+  }
+
+  async function getCachedSettings() { return (await kvGet('settings')) || null; }
+  async function getCachedLogo()     { return (await kvGet('logo'))     || null; }
+
+  async function enqueueUpload(kind, blobs) {
+    // kind: 'single' | 'strip' | 'grid'
+    return queueAdd({ kind, blobs: Array.isArray(blobs) ? blobs : [blobs], ts: Date.now() });
+  }
+
+  async function tryDrainQueue() {
+    const items = await queueList();
+    let synced = 0;
+    for (const item of items) {
+      try {
+        const kind = item.kind || 'single';
+        const blobs = item.blobs || (item.blob ? [item.blob] : []);
+        if (!blobs.length) { await queueRemove(item.id); continue; }
+        const fd = new FormData();
+        let url;
+        if (kind === 'strip') {
+          url = '/api/photos/upload-strip';
+          blobs.forEach((b, i) => fd.append('photos', b, `queued_${item.id}_${i + 1}.jpg`));
+        } else if (kind === 'grid') {
+          url = '/api/photos/upload-grid';
+          blobs.forEach((b, i) => fd.append('photos', b, `queued_${item.id}_${i + 1}.jpg`));
+        } else {
+          url = '/api/photos/upload';
+          fd.append('photo', blobs[0], `queued_${item.id}.jpg`);
+        }
+        const r = await fetch(url, { method: 'POST', body: fd });
+        if (r.ok) { await queueRemove(item.id); synced++; }
+        else break;
+      } catch { break; }
+    }
+    return { synced, remaining: items.length - synced };
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(bin);
+  }
+
+  global.PhotoboothOffline = {
+    buildReceipt,
+    compositeStrip,
+    compositeGrid,
+    normalizePaperWidth,
+    refreshCacheFromServer,
+    getCachedSettings,
+    getCachedLogo,
+    enqueueUpload,
+    tryDrainQueue,
+    queueList,
+    bytesToBase64,
+  };
+})(window);

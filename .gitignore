@@ -1,0 +1,32 @@
+node_modules/
+.expo/
+dist/
+web-build/
+.DS_Store
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# iOS / Android build artifacts
+ios/
+android/
+*.jks
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+
+# Local env
+.env*.local
+
+# Server runtime data
+server/uploads/
+server/.admin_token
+server/settings.json
+
+# Metro cache
+.metro-cache/
+
+# User event photos (not source-controlled)
+data/

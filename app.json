@@ -1,0 +1,56 @@
+{
+  "expo": {
+    "name": "Receipt Photobooth",
+    "slug": "receipt-photobooth",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0a0a"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.jepoy.receiptphotobooth",
+      "infoPlist": {
+        "NSCameraUsageDescription": "This app uses the camera to take photobooth pictures.",
+        "NSBluetoothAlwaysUsageDescription": "This app uses Bluetooth to connect to a thermal printer.",
+        "NSBluetoothPeripheralUsageDescription": "This app uses Bluetooth to connect to a thermal printer."
+      }
+    },
+    "android": {
+      "package": "com.jepoy.receiptphotobooth",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0a0a0a"
+      },
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "react-native-ble-plx",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "This app uses the camera to take photobooth pictures."
+        }
+      ]
+    ],
+    "newArchEnabled": false,
+    "extra": {
+      "eas": {
+        "projectId": "36f7debb-df4e-4445-ac8b-a9351435c41d"
+      }
+    },
+    "owner": "jepoyjeff123"
+  }
+}

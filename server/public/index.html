@@ -1,0 +1,2487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"/>
+<meta name="theme-color" content="#3d2817"/>
+<title>Receipt Photobooth</title>
+<link rel="manifest" href="/manifest.json"/>
+<meta name="theme-color" content="#3d2817"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Photobooth"/>
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png"/>
+<script>
+  // Admin auth: wrap fetch to attach Bearer token for /api/* calls.
+  // Token lives in localStorage; prompt on first visit; reset on 401.
+  (function() {
+    const KEY = 'rp_admin_token';
+    function ensureToken() {
+      let t = localStorage.getItem(KEY);
+      if (!t) {
+        t = (window.prompt('Enter admin token') || '').trim();
+        if (t) localStorage.setItem(KEY, t);
+      }
+      return t;
+    }
+    ensureToken();
+    const origFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+      init = init || {};
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const isApi = url.startsWith('/api/') || url.includes('://') && new URL(url, location.href).pathname.startsWith('/api/');
+      if (isApi) {
+        const token = localStorage.getItem(KEY) || '';
+        const headers = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined) || {});
+        headers.set('Authorization', 'Bearer ' + token);
+        init.headers = headers;
+      }
+      return origFetch(input, init).then(res => {
+        if (isApi && res.status === 401) {
+          localStorage.removeItem(KEY);
+          window.alert('Admin token invalid or expired. Reload to re-enter.');
+        }
+        return res;
+      });
+    };
+    window.__resetAdminToken = function() {
+      localStorage.removeItem(KEY);
+      location.reload();
+    };
+  })();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(err => console.warn('SW failed:', err));
+    });
+  }
+</script>
+<script src="/offline.js" defer></script>
+<style>
+  #syncBadge { transition: opacity .2s; }
+  #syncBadge.hidden { display: none; }
+  /* Kiosk-mode hardening: no selection, no callouts, no overscroll bounce */
+  html, body {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+  }
+  /* Keep form fields usable */
+  input, textarea, [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+</style>
+<script>
+  // Kiosk-mode browser hardening (Android Chrome / TWA / PWA).
+  // Block long-press context menus and accidental zoom.
+  document.addEventListener('contextmenu', e => {
+    if (!e.target.closest('input, textarea, img[data-allow-save]')) e.preventDefault();
+  });
+  document.addEventListener('gesturestart', e => e.preventDefault());
+  let __lastTouch = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - __lastTouch < 300) e.preventDefault();
+    __lastTouch = now;
+  }, { passive: false });
+
+  // Screen Wake Lock — re-acquire on visibilitychange (the OS releases it when
+  // the tab is hidden, e.g. after notifications or app switching).
+  let __wakeLock = null;
+  async function acquireWakeLock() {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        __wakeLock = await navigator.wakeLock.request('screen');
+        __wakeLock.addEventListener('release', () => { __wakeLock = null; });
+      }
+    } catch { /* user can re-trigger via interaction */ }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') acquireWakeLock();
+  });
+  window.addEventListener('load', acquireWakeLock);
+  // Also re-acquire on the first user gesture (some browsers require it).
+  window.addEventListener('pointerdown', acquireWakeLock, { once: true });
+
+  // Orientation lock — only works after a user gesture, in fullscreen. Best-effort.
+  async function tryLockOrientation() {
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('portrait-primary');
+      }
+    } catch { /* not supported or not in fullscreen — silently skip */ }
+  }
+  window.addEventListener('pointerdown', tryLockOrientation, { once: true });
+</script>
+<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Great+Vibes&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        // Warm cream + brown aesthetic palette
+        cream: { 50: "#fefcf8", 100: "#faf6f0", 200: "#f5ede0", 300: "#ebe0cc" },
+        beige: { 300: "#e6dcc8", 400: "#c4b394" },
+        tan:   { 500: "#a47551" },
+        brown: { 500: "#7a5a3a", 600: "#5a3d23", 700: "#4a3019", 800: "#3d2817", 900: "#2d1f15" },
+        ink:   "#2d1f15",
+        muted: "#9b8a72",
+
+        primary: "#3d2817",
+        "on-primary": "#fefcf8",
+        accent: "#a47551",
+        background: "#faf6f0",
+        surface: "#fefcf8",
+        "surface-warm": "#f5ede0",
+        secondary: "#7a6855",
+        outline: "#e6dcc8",
+        "outline-strong": "#c4b394",
+        success: "#5a7a3a",
+        error: "#a8442e",
+      },
+      fontFamily: {
+        display: ["Fraunces", "Georgia", "serif"],
+        body: ["Inter", "system-ui", "sans-serif"],
+        mono: ["JetBrains Mono", "monospace"],
+      },
+      boxShadow: {
+        soft:    "0 4px 16px -4px rgba(61, 40, 23, 0.10), 0 2px 4px rgba(61, 40, 23, 0.04)",
+        "soft-lg": "0 16px 40px -8px rgba(61, 40, 23, 0.16), 0 4px 12px rgba(61, 40, 23, 0.06)",
+        "soft-sm": "0 2px 8px rgba(61, 40, 23, 0.06)",
+      },
+    },
+  },
+};
+</script>
+<style>
+  html, body { -webkit-tap-highlight-color: transparent; }
+  html {
+    background-color: #faf6f0;
+    background-image: radial-gradient(rgba(61, 40, 23, 0.025) 1px, transparent 1px);
+    background-size: 20px 20px;
+    background-attachment: fixed;
+  }
+  body {
+    font-family: "Inter", system-ui, sans-serif;
+    background-color: #faf6f0;
+    color: #2d1f15;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    font-feature-settings: 'cv11', 'ss03';
+    -webkit-font-smoothing: antialiased;
+    /* Full-viewport body so flex centering aligns to the window, not an 820px frame.
+       Inner screens cap their own content (max-w-[560px], header/nav max-w 820). */
+    width: 100%;
+    margin: 0;
+    position: relative;
+  }
+
+  /* Center fixed elements within the tablet frame */
+  header.app-bar, nav.app-nav {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: 820px;
+  }
+
+  /* Viewport gates */
+  .viewport-gate { display: none; }
+  @media (max-width: 599px) {
+    body > main, body > div.screen, body > header, body > nav, body > div.fixed,
+    body > #flashEffect, body > #qrModal, body > #lightbox { display: none !important; }
+    body > .gate-phone { display: flex !important; }
+  }
+  @media (orientation: landscape) and (max-height: 820px) {
+    body > main, body > div.screen, body > header, body > nav, body > div.fixed,
+    body > #flashEffect, body > #qrModal, body > #lightbox { display: none !important; }
+    body > .gate-rotate { display: flex !important; }
+  }
+  input, select, textarea, button { -webkit-tap-highlight-color: transparent; font-family: inherit; }
+  input, select, textarea { font-size: 16px !important; }
+
+  /* Fraunces display with elegant optical sizing */
+  .font-display {
+    font-family: "Fraunces", Georgia, serif;
+    font-optical-sizing: auto;
+    font-variation-settings: "opsz" 144, "SOFT" 50;
+    letter-spacing: -0.02em;
+  }
+
+  /* Great Vibes script — used for the brand first word on the idle screen */
+  .font-script {
+    font-family: "Great Vibes", "Apple Chancery", cursive;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1;
+    /* Optical compensation for the long left-swash on capital J/F/T */
+    transform: translateX(0.1em);
+  }
+
+  .material-symbols-outlined {
+    font-family: "Material Symbols Outlined";
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    display: inline-block; line-height: 1;
+    user-select: none;
+  }
+  .icon-fill { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+
+  /* Subtle paper grain on backgrounds */
+  .paper-bg {
+    background-color: #faf6f0;
+    background-image:
+      radial-gradient(rgba(61, 40, 23, 0.025) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  /* Animations */
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .animate-fade-up { animation: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+  @keyframes blinker { 50% { opacity: 0.3; } }
+  .blink-dot { animation: blinker 1.4s ease-in-out infinite; }
+
+  @keyframes pulse-soft {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.02); }
+  }
+  .pulse-soft { animation: pulse-soft 2.5s ease-in-out infinite; }
+
+  @keyframes receipt-out {
+    0%   { transform: translateY(-110%); opacity: 0; }
+    60%  { opacity: 1; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  .animate-receipt { animation: receipt-out 1.6s cubic-bezier(0.19, 1, 0.22, 1) forwards; }
+
+  /* Reticle (camera viewfinder) */
+  .reticle-corner { position: absolute; width: 22px; height: 22px; opacity: 0.7; }
+  .reticle-corner.tl { top:16px; left:16px;  border-top:2px solid #fefcf8; border-left:2px solid #fefcf8; }
+  .reticle-corner.tr { top:16px; right:16px; border-top:2px solid #fefcf8; border-right:2px solid #fefcf8; }
+  .reticle-corner.bl { bottom:16px; left:16px;  border-bottom:2px solid #fefcf8; border-left:2px solid #fefcf8; }
+  .reticle-corner.br { bottom:16px; right:16px; border-bottom:2px solid #fefcf8; border-right:2px solid #fefcf8; }
+
+  /* Screen routing */
+  .screen { display: none !important; }
+  .screen.active { display: block !important; }
+
+  /* Strip thumbnails */
+  .strip-thumb {
+    flex: 1; aspect-ratio: 4/3;
+    background: #2d1f15; border: 1px solid #c4b394;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    color: #c4b394; font-size: 14px; overflow: hidden;
+    font-family: "Inter", sans-serif; font-weight: 500;
+  }
+  .strip-thumb img { width:100%; height:100%; object-fit:cover; }
+  .strip-thumb.active { outline: 2px solid #3d2817; outline-offset: 2px; }
+  .strip-thumb.done   { background: #f5ede0; }
+
+  /* Refined slider */
+  .pill-slider { -webkit-appearance:none; appearance:none; width:100%; height:4px; background:#e6dcc8; outline:none; border-radius: 9999px; }
+  .pill-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:24px; height:24px; background:#3d2817; cursor:pointer; border:3px solid #fefcf8; border-radius:9999px; box-shadow: 0 2px 6px rgba(61, 40, 23, 0.2); }
+  .pill-slider::-moz-range-thumb { width:24px; height:24px; background:#3d2817; cursor:pointer; border:3px solid #fefcf8; border-radius:9999px; box-shadow: 0 2px 6px rgba(61, 40, 23, 0.2); }
+
+  /* Buttons */
+  .btn-primary {
+    background: #3d2817; color: #fefcf8; font-weight: 500;
+    padding: 14px 28px; border-radius: 9999px;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 4px 14px rgba(61, 40, 23, 0.2);
+  }
+  .btn-primary:hover:not(:disabled) { background: #5a3d23; transform: translateY(-1px); box-shadow: 0 6px 18px rgba(61, 40, 23, 0.28); }
+  .btn-primary:active:not(:disabled) { transform: translateY(0); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-secondary {
+    background: #fefcf8; color: #3d2817; font-weight: 500;
+    padding: 12px 22px; border-radius: 9999px;
+    border: 1px solid #e6dcc8;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .btn-secondary:hover:not(:disabled) { background: #f5ede0; border-color: #c4b394; }
+
+  .btn-ghost {
+    color: #5a3d23; font-weight: 500;
+    padding: 10px 18px; border-radius: 9999px;
+    transition: all 0.15s;
+  }
+  .btn-ghost:hover { background: rgba(61, 40, 23, 0.06); }
+
+  /* Capture is-capturing lock */
+  .is-capturing button:not(#captureBtn):not(#retakeOverlay button), .is-capturing input:not(#retakeOverlay input), .is-capturing select { pointer-events: none; opacity: 0.5; }
+  .is-capturing #captureBtn { opacity: 1; }
+  .is-capturing #retakeOverlay button { pointer-events: auto !important; opacity: 1 !important; }
+
+  /* Mode pill */
+  .mode-pill {
+    flex: 1; padding: 10px 8px; border-radius: 9999px;
+    background: transparent; color: #7a6855;
+    font-family: "Inter", sans-serif; font-size: 13px; font-weight: 500;
+    letter-spacing: 0.02em;
+    transition: all 0.2s;
+  }
+  .mode-pill.active { background: #3d2817; color: #fefcf8; box-shadow: 0 2px 8px rgba(61, 40, 23, 0.18); }
+</style>
+</head>
+<body class="paper-bg">
+
+<!-- ═══════ GATE OVERLAYS ═══════ -->
+<div class="gate-phone viewport-gate fixed inset-0 z-[300] bg-cream-100 hidden flex-col items-center justify-center text-center p-8">
+  <span class="material-symbols-outlined text-6xl text-accent mb-4">tablet</span>
+  <h2 class="font-display text-3xl text-ink mb-2 font-medium">Tablet Required</h2>
+  <p class="text-secondary max-w-xs">This photobooth experience is designed for tablet portrait mode.</p>
+  <p class="text-xs text-muted mt-6 uppercase tracking-widest">Minimum 600px wide · Portrait</p>
+</div>
+
+<div class="gate-rotate viewport-gate fixed inset-0 z-[300] bg-cream-100 hidden flex-col items-center justify-center text-center p-8">
+  <span class="material-symbols-outlined text-6xl text-accent mb-4 pulse-soft">screen_rotation</span>
+  <h2 class="font-display text-3xl text-ink mb-2 font-medium">Please Rotate</h2>
+  <p class="text-secondary max-w-xs">Turn your device upright to use the photobooth.</p>
+  <p class="text-xs text-muted mt-6 uppercase tracking-widest">Portrait orientation required</p>
+</div>
+
+<!-- ═══════ TOP BAR ═══════ -->
+<header class="app-bar fixed top-0 left-0 right-0 z-50 flex justify-between items-center px-6 sm:px-8 h-20 bg-cream-100/85 backdrop-blur-md border-b border-outline">
+  <div class="flex items-center gap-3 min-w-0">
+    <div class="w-9 h-9 rounded-full bg-primary flex items-center justify-center shrink-0">
+      <span class="material-symbols-outlined text-on-primary text-lg icon-fill">photo_camera</span>
+    </div>
+    <span class="font-display text-2xl text-primary truncate font-medium" id="brandTitle">Receipt Photobooth</span>
+  </div>
+  <div class="flex items-center gap-2 shrink-0">
+    <span class="w-2 h-2 bg-success rounded-full blink-dot"></span>
+    <span class="font-mono text-xs uppercase tracking-widest text-secondary" id="statusText">Ready</span>
+  </div>
+</header>
+
+<!-- Flash overlay -->
+<div class="fixed inset-0 bg-white z-[150] pointer-events-none opacity-0 transition-opacity duration-100" id="flashEffect"></div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--                 SCREEN: IDLE                   -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen active min-h-screen flex flex-col items-center justify-center pt-28 pb-28 px-8" id="screen-idle">
+  <div class="w-full max-w-[560px] mx-auto flex flex-col items-center animate-fade-up">
+
+    <!-- Decorative ornament -->
+    <div class="flex items-center gap-4 mb-10 text-secondary">
+      <div class="h-px w-16 bg-outline-strong"></div>
+      <span class="font-mono text-xs uppercase tracking-[0.3em]">est. 2026</span>
+      <div class="h-px w-16 bg-outline-strong"></div>
+    </div>
+
+    <!-- Hero card -->
+    <div class="w-full text-center mb-12">
+      <span class="material-symbols-outlined icon-fill text-[80px] leading-none mb-6 block text-accent" style="font-variation-settings: 'FILL' 1, 'wght' 300, 'opsz' 48;">filter_vintage</span>
+      <h1 class="font-display text-7xl mb-6 leading-[0.95] font-medium text-ink" id="idleBrand">
+        Receipt<br/>Photobooth
+      </h1>
+      <p class="text-secondary text-xl max-w-[400px] mx-auto leading-relaxed" id="idleSubtitle">
+        Step in, smile, and take home a printed memory.
+      </p>
+    </div>
+
+    <!-- CTA -->
+    <button class="btn-primary text-lg pulse-soft" onclick="goToViewfinder()" style="padding: 20px 56px;">
+      <span class="flex items-center justify-center gap-2.5">
+        Begin a Session
+        <span class="material-symbols-outlined text-xl">arrow_forward</span>
+      </span>
+    </button>
+
+    <button class="btn-ghost mt-3 text-base" onclick="showScreen('gallery'); loadGallery();">
+      View Gallery
+    </button>
+  </div>
+
+  <!-- Settings tucked in corner -->
+  <button class="absolute bottom-8 left-8 w-14 h-14 bg-surface border border-outline rounded-full flex items-center justify-center text-secondary shadow-soft-sm active:scale-90 transition-transform z-40" onclick="enterSettings()" aria-label="Settings">
+    <span class="material-symbols-outlined text-2xl">tune</span>
+  </button>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--              SCREEN: VIEWFINDER                -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-viewfinder">
+  <div class="mx-auto w-full max-w-[640px] flex justify-between items-center mb-2 px-1">
+    <button class="w-10 h-10 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
+      <span class="material-symbols-outlined text-xl">arrow_back</span>
+    </button>
+    <button class="px-3 h-10 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
+      <span class="material-symbols-outlined text-lg">home</span>
+      <span>Menu</span>
+    </button>
+  </div>
+  <main class="mx-auto my-4 w-full max-w-[640px] bg-surface px-7 py-7 flex flex-col items-center rounded-3xl shadow-soft animate-fade-up">
+
+    <!-- Header -->
+    <div class="w-full flex justify-between items-center mb-5">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 bg-error rounded-full blink-dot"></span>
+        <span class="text-sm text-secondary uppercase tracking-wider">Live</span>
+      </div>
+      <span class="font-mono text-sm text-muted" id="recTimer">00:00</span>
+    </div>
+
+    <!-- Mode toggle -->
+    <div class="w-full p-1.5 bg-cream-200 rounded-full mb-6 flex" id="modeToggleWrap">
+      <button class="mode-pill active" id="modeSingle" onclick="setMode('single')" style="padding: 14px 8px; font-size: 15px;">Single</button>
+      <button class="mode-pill" id="modeStrip" onclick="setMode('strip')" style="padding: 14px 8px; font-size: 15px;">Strip × 3</button>
+      <button class="mode-pill" id="modeGrid" onclick="setMode('grid')" style="padding: 14px 8px; font-size: 15px;">Grid 2×2</button>
+    </div>
+
+    <!-- Viewfinder -->
+    <div class="relative w-full aspect-square bg-brown-900 overflow-hidden rounded-xl shadow-soft-sm" id="viewfinderContainer">
+
+      <div class="absolute inset-0 flex items-center justify-center" id="cameraPlaceholder">
+        <div class="text-center text-beige-400">
+          <span class="material-symbols-outlined text-5xl opacity-60">videocam</span>
+          <p class="text-xs mt-2 opacity-80 tracking-wider">Initializing camera…</p>
+        </div>
+      </div>
+
+      <video id="cameraVideo" class="w-full h-full object-cover hidden" autoplay playsinline muted></video>
+
+      <!-- Camera error -->
+      <div class="absolute inset-0 hidden flex-col items-center justify-center bg-brown-900 z-20 px-6 text-center" id="camErrorOverlay">
+        <span class="material-symbols-outlined text-4xl text-error mb-3">videocam_off</span>
+        <p class="font-display text-lg text-cream-50 mb-1">Camera unavailable</p>
+        <p class="text-cream-200 text-xs mb-5 opacity-80" id="camErrorMsg">Please allow camera access.</p>
+        <button class="btn-secondary text-sm py-2 px-5" onclick="startCamera()">Try Again</button>
+      </div>
+
+      <!-- Countdown -->
+      <div class="absolute inset-0 bg-brown-900/50 hidden flex-col items-center justify-center z-10 backdrop-blur-sm" id="countdownOverlay">
+        <div class="text-xs uppercase tracking-[0.4em] text-cream-200 mb-3" id="countdownLabel"></div>
+        <div class="font-display text-[140px] leading-none text-cream-50 font-medium" id="countdownNumber"></div>
+      </div>
+
+      <!-- Reticle -->
+      <div class="absolute inset-0 pointer-events-none" id="reticleOverlay">
+        <div class="reticle-corner tl"></div>
+        <div class="reticle-corner tr"></div>
+        <div class="reticle-corner bl"></div>
+        <div class="reticle-corner br"></div>
+      </div>
+    </div>
+
+    <!-- Strip thumbnails -->
+    <div class="w-full hidden gap-2 mt-3" id="stripPreview">
+      <div class="strip-thumb" id="thumb0">1</div>
+      <div class="strip-thumb" id="thumb1">2</div>
+      <div class="strip-thumb" id="thumb2">3</div>
+      <div class="strip-thumb hidden" id="thumb3">4</div>
+    </div>
+
+    <!-- Camera quick controls -->
+    <div class="w-full grid grid-cols-2 gap-3 mt-5" id="cameraQuickControls" style="display:none;">
+      <button class="btn-secondary text-sm" id="flipBtn" onclick="flipCamera()" style="padding: 14px 16px;">
+        <span class="flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-lg">flip_camera_ios</span>
+          Flip
+        </span>
+      </button>
+      <button class="btn-secondary text-sm" id="mirrorBtn" onclick="toggleMirror()" style="padding: 14px 16px;">
+        <span class="flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-lg">flip</span>
+          Mirror: On
+        </span>
+      </button>
+    </div>
+
+    <!-- Capture button -->
+    <button class="btn-primary w-full mt-6 font-display" id="captureBtn" onclick="triggerCapture()" disabled style="padding: 26px 32px; font-size: 22px;">
+      Take Photo
+    </button>
+
+    <p class="mt-4 text-sm text-secondary text-center min-h-[20px]" id="captureHint">Initializing camera…</p>
+    <div class="w-full mt-1 text-sm text-center min-h-[20px]" id="uploadStatus"></div>
+  </main>
+
+  <canvas id="captureCanvas" class="hidden"></canvas>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--              SCREEN: PRINTING                  -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-printing">
+  <main class="mx-auto mt-4 w-full max-w-[640px] flex flex-col items-center animate-fade-up">
+
+    <!-- Screen header (Back / Menu) -->
+    <div class="w-full max-w-[480px] flex justify-between items-center mb-2">
+      <button class="w-10 h-10 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
+        <span class="material-symbols-outlined text-xl">arrow_back</span>
+      </button>
+      <button class="px-3 h-10 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
+        <span class="material-symbols-outlined text-lg">home</span>
+        <span>Menu</span>
+      </button>
+    </div>
+
+    <!-- Printer slot + animated receipt -->
+    <div class="relative w-full flex flex-col items-center mb-8">
+      <div class="w-64 max-w-[80%] h-3 bg-brown-800 rounded-b-md shadow-soft-sm z-20"></div>
+      <div class="w-56 max-w-[70%] bg-white border border-beige-300 shadow-soft-lg p-3 z-10 overflow-hidden animate-receipt" id="printingReceipt">
+        <div class="flex flex-col font-mono text-ink" id="printingReceiptBody"></div>
+      </div>
+    </div>
+
+    <!-- Title -->
+    <div class="text-center mb-7 px-4">
+      <h1 class="font-display text-5xl text-ink mb-3 font-medium" id="printingTitle">Your photo is ready</h1>
+      <p class="text-secondary text-lg" id="printingSubtitle">Scan the code below to take it home digitally.</p>
+    </div>
+
+    <!-- Progress -->
+    <div class="w-full max-w-[480px] mb-7">
+      <div class="flex justify-between text-xs uppercase tracking-widest text-secondary mb-2">
+        <span>Processing</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="h-1.5 bg-cream-200 rounded-full overflow-hidden">
+        <div class="h-full bg-primary transition-all duration-200 ease-out" id="progressBar" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- QR code -->
+    <div class="w-full max-w-[480px] hidden mb-7" id="printQrWrap">
+      <div class="bg-surface border border-outline rounded-2xl p-7 text-center shadow-soft-sm">
+        <p class="text-sm text-secondary uppercase tracking-[0.25em] mb-4">Digital Copy</p>
+        <div class="bg-white inline-block p-3 rounded-lg mb-4">
+          <img class="w-44 h-44 cursor-pointer" id="printQr" src="" alt="QR Code" onclick="openQrModal()"/>
+        </div>
+        <p class="text-base text-ink">📱 Scan with your phone</p>
+        <button class="text-sm text-accent underline mt-2 font-medium" onclick="openQrModal()">Tap to enlarge</button>
+      </div>
+    </div>
+
+    <!-- PRINT RECEIPT button (primary action) -->
+    <button class="btn-primary w-full max-w-[480px] mb-3 text-lg" id="printReceiptBtn" onclick="printReceipt()" style="padding: 22px 32px;">
+      <span class="flex items-center justify-center gap-2.5" id="printReceiptBtnContent">
+        <span class="material-symbols-outlined text-xl">print</span>
+        Print Receipt
+      </span>
+    </button>
+    <p class="text-xs text-secondary text-center min-h-[16px] mb-4" id="printerStatusText"></p>
+
+    <!-- Actions -->
+    <div class="w-full max-w-[480px] grid grid-cols-2 gap-3 mb-6">
+      <button class="btn-secondary text-base" onclick="takeAnother()" style="padding: 16px 16px;">
+        <span class="flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-lg">photo_camera</span>
+          Take Another
+        </span>
+      </button>
+      <button class="btn-secondary text-base" onclick="finishSession()" style="padding: 16px 16px;">
+        <span class="flex items-center justify-center gap-2">
+          <span class="material-symbols-outlined text-lg">check</span>
+          Done
+        </span>
+      </button>
+    </div>
+
+    <!-- Countdown footer -->
+    <div class="w-full max-w-[480px] flex items-center gap-3 text-secondary text-sm">
+      <span class="material-symbols-outlined text-lg">schedule</span>
+      Returning to home in <span class="font-medium text-ink" id="printTimerVal">15</span>s
+      <div class="flex-1 h-px bg-outline ml-2 relative overflow-hidden">
+        <div class="absolute inset-y-0 left-0 bg-primary transition-all duration-1000 ease-linear" id="printTimerBar" style="width:100%"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--               SCREEN: GALLERY                  -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-gallery">
+  <div class="mx-auto w-full max-w-[720px] flex justify-between items-center mb-2 px-1">
+    <button class="w-10 h-10 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
+      <span class="material-symbols-outlined text-xl">arrow_back</span>
+    </button>
+    <button class="px-3 h-10 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
+      <span class="material-symbols-outlined text-lg">home</span>
+      <span>Menu</span>
+    </button>
+  </div>
+  <main class="mt-4 w-full max-w-[720px] mx-auto animate-fade-up">
+
+    <div class="flex justify-between items-end mb-7 px-1">
+      <div>
+        <h2 class="font-display text-4xl text-ink font-medium">Gallery</h2>
+        <p class="text-base text-secondary mt-1"><span id="totalPhotos">0</span> photos captured</p>
+      </div>
+      <button class="btn-primary text-base" onclick="showScreen('viewfinder')" style="padding: 14px 22px;">
+        <span class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-lg">photo_camera</span>
+          New
+        </span>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-3 gap-4" id="galleryGrid">
+      <div class="col-span-full text-center text-secondary py-16 text-base">Loading…</div>
+    </div>
+  </main>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--              SCREEN: SETTINGS                  -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-settings">
+  <main class="mt-4 w-full max-w-[560px] mx-auto animate-fade-up">
+
+    <div class="bg-surface rounded-3xl shadow-soft p-8">
+      <div class="flex justify-between items-center pb-5 mb-6 border-b border-outline">
+        <div class="flex items-center gap-2">
+          <button class="w-11 h-11 rounded-full hover:bg-cream-200 flex items-center justify-center transition-colors text-secondary" onclick="goBack()" aria-label="Back">
+            <span class="material-symbols-outlined text-2xl">arrow_back</span>
+          </button>
+          <h2 class="font-display text-3xl text-ink font-medium">Settings</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <button class="px-3 h-11 rounded-full hover:bg-cream-200 flex items-center gap-1.5 transition-colors text-secondary text-sm" onclick="resetToIdle()" aria-label="Home">
+            <span class="material-symbols-outlined text-xl">home</span>
+            <span>Menu</span>
+          </button>
+          <button class="w-11 h-11 rounded-full hover:bg-cream-200 flex items-center justify-center transition-colors text-secondary" onclick="exitSettings()" aria-label="Close">
+            <span class="material-symbols-outlined text-2xl">close</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-6">
+
+        <div>
+          <label for="eventName" class="block text-sm uppercase tracking-wider text-secondary mb-2">Event Name</label>
+          <input class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors" id="eventName" placeholder="Memory Studio" type="text" autocomplete="off"/>
+        </div>
+
+        <div>
+          <label for="subtitle" class="block text-sm uppercase tracking-wider text-secondary mb-2">Subtitle</label>
+          <input class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors" id="subtitle" placeholder="A printed memory" type="text" autocomplete="off"/>
+        </div>
+
+        <div>
+          <label for="footer" class="block text-sm uppercase tracking-wider text-secondary mb-2">Receipt Footer</label>
+          <input class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors" id="footer" placeholder="Thank you for visiting" type="text" autocomplete="off"/>
+        </div>
+
+        <div>
+          <label for="countdown" class="block text-sm uppercase tracking-wider text-secondary mb-2">Countdown Duration</label>
+          <select class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors appearance-none" id="countdown">
+            <option value="3">3 seconds</option>
+            <option value="5">5 seconds</option>
+            <option value="10">10 seconds</option>
+          </select>
+        </div>
+
+        <!-- Frame mode -->
+        <div>
+          <div class="flex justify-between items-baseline mb-4">
+            <label class="text-sm uppercase tracking-wider text-secondary">Photo Border</label>
+            <span class="text-sm font-medium text-primary" id="borderLabel">None</span>
+          </div>
+          <input class="pill-slider" id="borderToggle" max="2" min="0" step="1" type="range" value="0" oninput="updateBorderMode(this.value)"/>
+          <div class="flex justify-between text-xs text-muted mt-3 uppercase tracking-wider">
+            <span>None</span><span>Classic</span><span>Polaroid</span>
+          </div>
+        </div>
+
+        <!-- Printer setup -->
+        <div class="border-t border-outline pt-6 mt-2">
+          <div class="flex justify-between items-baseline mb-3">
+            <label class="text-sm uppercase tracking-wider text-secondary">Thermal Printer</label>
+            <span class="text-xs font-medium px-2 py-0.5 rounded-full" id="printerBadge">Not Connected</span>
+          </div>
+
+          <div class="w-full p-1.5 bg-cream-200 rounded-full mb-3 flex">
+            <button class="mode-pill" id="connModeBluetooth" type="button" onclick="setConnectionMode('bluetooth')" style="padding: 10px 8px; font-size: 13px;">Bluetooth</button>
+            <button class="mode-pill" id="connModeWifi" type="button" onclick="setConnectionMode('wifi')" style="padding: 10px 8px; font-size: 13px;">Wi-Fi / LAN</button>
+          </div>
+
+          <label class="block text-[11px] uppercase tracking-wider text-secondary mb-2">Paper Width</label>
+          <div class="w-full p-1.5 bg-cream-200 rounded-full mb-3 flex">
+            <button class="mode-pill" id="paper58" type="button" onclick="setPaperWidth(384)" style="padding: 10px 8px; font-size: 13px;">58 mm</button>
+            <button class="mode-pill" id="paper80" type="button" onclick="setPaperWidth(576)" style="padding: 10px 8px; font-size: 13px;">80 mm</button>
+          </div>
+
+          <p class="text-xs text-secondary mb-3" id="printerHelp">Connect a Bluetooth ESC/POS receipt printer (58mm).</p>
+
+          <div id="wifiConfig" class="hidden mb-3 grid grid-cols-3 gap-2">
+            <input class="col-span-2 bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface" id="printerIp" placeholder="192.168.1.50" type="text" autocomplete="off"/>
+            <input class="bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface" id="printerPort" placeholder="9100" type="number"/>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button class="btn-secondary text-sm" onclick="onConnectPrinter()" id="connectPrinterBtn" style="padding: 12px 16px;">
+              <span class="flex items-center justify-center gap-1.5">
+                <span class="material-symbols-outlined text-base">bluetooth</span>
+                Connect
+              </span>
+            </button>
+            <button class="btn-secondary text-sm" onclick="onTestPrint()" id="testPrintBtn" style="padding: 12px 16px;">
+              <span class="flex items-center justify-center gap-1.5">
+                <span class="material-symbols-outlined text-base">receipt_long</span>
+                Test Print
+              </span>
+            </button>
+          </div>
+          <p class="text-xs mt-3 min-h-[16px]" id="printerSettingStatus"></p>
+
+          <div class="mt-5 pt-5 border-t border-outline">
+            <div class="flex justify-between items-baseline mb-2">
+              <label class="text-sm uppercase tracking-wider text-secondary">Receipt Layout</label>
+              <button type="button" class="text-xs text-primary underline" onclick="resetTemplate()">Reset to default</button>
+            </div>
+            <p class="text-xs text-secondary mb-3">Edit what prints on the receipt. The <em>photo</em> block is required.</p>
+
+            <div class="mb-3 flex items-center gap-3">
+              <div class="text-[11px] uppercase tracking-wider text-secondary">Event Logo</div>
+              <span class="text-[11px]" id="logoStatus">none</span>
+              <label class="text-xs text-primary underline cursor-pointer">
+                Upload<input type="file" accept="image/*" class="hidden" id="logoInput" onchange="onLogoUpload(event)"/>
+              </label>
+              <button type="button" class="text-xs text-error underline" id="logoRemoveBtn" onclick="onLogoRemove()" style="display:none">Remove</button>
+            </div>
+
+            <div class="grid grid-cols-[1fr_auto] gap-3 items-start">
+              <div>
+                <div id="blockList" class="flex flex-col gap-2 mb-3"></div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('text')">+ Text</button>
+                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('separator')">+ Separator</button>
+                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('feed')">+ Feed</button>
+                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('logo')">+ Logo</button>
+                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('photo')">+ Photo</button>
+                </div>
+              </div>
+              <div class="w-32 sticky top-4">
+                <div class="text-[10px] uppercase tracking-wider text-secondary text-center mb-1">Preview</div>
+                <div class="bg-white border border-outline rounded-lg shadow-soft-sm p-2 max-h-[480px] overflow-y-auto" id="templatePreviewWrap">
+                  <div class="font-mono text-ink" id="templatePreviewBody"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-3 flex gap-2">
+              <button type="button" class="btn-secondary text-xs flex-1" style="padding:10px 12px" onclick="onTestPrintTemplate()">
+                <span class="flex items-center justify-center gap-1.5">
+                  <span class="material-symbols-outlined text-sm">receipt_long</span>
+                  Test print this template
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-4 grid grid-cols-2 gap-3">
+            <div>
+              <label for="copies" class="block text-[11px] uppercase tracking-wider text-secondary mb-1">Copies</label>
+              <select class="w-full bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface appearance-none" id="copies">
+                <option value="1">1×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+              </select>
+            </div>
+            <div>
+              <label for="autoPrint" class="block text-[11px] uppercase tracking-wider text-secondary mb-1">Auto-print</label>
+              <select class="w-full bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface appearance-none" id="autoPrint">
+                <option value="false">Off</option><option value="true">On</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6 pt-5 border-t border-outline flex items-center justify-between gap-3">
+        <div>
+          <div class="text-sm uppercase tracking-wider text-secondary">Operator PIN</div>
+          <div class="text-xs text-secondary mt-1" id="pinStatusBadge">PIN: OFF</div>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" class="btn-secondary text-xs" style="padding:10px 14px" id="pinSetBtn" onclick="onSetPin()">Set PIN</button>
+          <button type="button" class="btn-secondary text-xs text-error" style="padding:10px 14px;display:none" id="pinRemoveBtn" onclick="onRemovePin()">Remove</button>
+        </div>
+      </div>
+
+      <button class="btn-primary w-full mt-8 text-lg" id="saveBtn" onclick="saveSettings()" style="padding: 18px 24px;">
+        Save Changes
+      </button>
+      <p class="text-sm text-center mt-3 min-h-[20px]" id="saveToast"></p>
+
+      <div class="mt-7 pt-5 border-t border-outline text-xs text-muted text-center uppercase tracking-[0.2em]">
+        Version 1.2 · 58mm Thermal
+      </div>
+    </div>
+  </main>
+</div>
+
+
+<!-- ═══════ RETAKE OVERLAY ═══════ -->
+<div id="retakeOverlay" class="fixed inset-0 z-[240] hidden flex-col items-center justify-center bg-ink/85 backdrop-blur-sm p-6">
+  <p class="text-cream-50 text-sm uppercase tracking-[0.3em] mb-3">Keep this photo?</p>
+  <div class="bg-white p-3 rounded-2xl shadow-soft-lg mb-5">
+    <img id="retakePreview" class="max-w-[80vw] max-h-[55vh] rounded-lg" alt="captured"/>
+  </div>
+  <p class="text-cream-200 text-xs mb-4">Auto-keep in <span id="retakeCountdown">5</span>s</p>
+  <div class="flex gap-3 w-full max-w-md">
+    <button class="btn-secondary flex-1 text-base bg-cream-200" style="padding:16px" onclick="resolveRetake(false)">
+      <span class="flex items-center justify-center gap-2"><span class="material-symbols-outlined text-lg">refresh</span>Retake</span>
+    </button>
+    <button class="btn-primary flex-1 text-base" style="padding:16px" onclick="resolveRetake(true)">
+      <span class="flex items-center justify-center gap-2"><span class="material-symbols-outlined text-lg">check</span>Use this</span>
+    </button>
+  </div>
+</div>
+
+<!-- ═══════ PIN PROMPT ═══════ -->
+<div id="pinModal" class="fixed inset-0 z-[260] hidden items-center justify-center bg-ink/70 backdrop-blur-sm p-6" onclick="if(event.target===this) closePinPrompt()">
+  <div class="bg-surface rounded-3xl shadow-soft p-8 max-w-xs w-full text-center">
+    <span class="material-symbols-outlined text-4xl text-secondary">lock</span>
+    <h3 class="font-display text-2xl text-ink mt-2 mb-1" id="pinTitle">Enter PIN</h3>
+    <p class="text-xs text-secondary mb-5" id="pinHint">Operator access</p>
+    <input id="pinInput" type="tel" inputmode="numeric" maxlength="4" autocomplete="off"
+           class="w-full text-center text-3xl tracking-[0.5em] bg-cream-100 border border-outline rounded-xl py-3 mb-4 focus:outline-none focus:border-primary"
+           oninput="this.value=this.value.replace(/\D/g,'')"/>
+    <p class="text-xs min-h-[16px] mb-3" id="pinError"></p>
+    <div class="grid grid-cols-2 gap-2">
+      <button class="btn-secondary text-sm" style="padding:10px" onclick="closePinPrompt()">Cancel</button>
+      <button class="btn-primary text-sm" style="padding:10px" onclick="submitPinPrompt()">OK</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ STATUS STRIP ═══════ -->
+<div id="statusStrip" class="fixed top-3 right-3 z-[250] bg-surface border border-outline shadow-soft rounded-full px-3 py-1.5 flex items-center gap-3 text-[11px]" onclick="syncNow()">
+  <span class="flex items-center gap-1" id="stPrinter" title="Printer">
+    <span class="w-2 h-2 rounded-full bg-secondary" id="stPrinterDot"></span>
+    <span class="text-secondary" id="stPrinterLabel">Printer</span>
+  </span>
+  <span class="flex items-center gap-1" id="stNet" title="Network">
+    <span class="w-2 h-2 rounded-full bg-secondary" id="stNetDot"></span>
+    <span class="text-secondary" id="stNetLabel">Online</span>
+  </span>
+  <span class="flex items-center gap-1 hidden" id="stSync" title="Pending uploads">
+    <span class="material-symbols-outlined text-[14px] text-secondary">cloud_upload</span>
+    <span class="text-secondary" id="stSyncLabel">0</span>
+  </span>
+</div>
+
+<!-- ═══════ BOTTOM NAV ═══════ -->
+<nav class="app-nav fixed bottom-6 left-1/2 z-40 hidden bg-surface border border-outline rounded-full shadow-soft-lg px-3 py-3" id="bottomNav" style="transform: translateX(-50%);">
+  <div class="flex items-center gap-1.5">
+    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" id="navSnap" onclick="showScreen('viewfinder')">
+      <span class="material-symbols-outlined text-lg">photo_camera</span>
+      Camera
+    </button>
+    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" id="navGallery" onclick="showScreen('gallery'); loadGallery();">
+      <span class="material-symbols-outlined text-lg">collections</span>
+      Gallery
+    </button>
+    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" id="navSettings" onclick="enterSettings()">
+      <span class="material-symbols-outlined text-lg">settings</span>
+      Settings
+    </button>
+    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" onclick="resetToIdle()">
+      <span class="material-symbols-outlined text-lg">home</span>
+      Home
+    </button>
+  </div>
+</nav>
+
+
+<!-- QR fullscreen -->
+<div class="fixed inset-0 bg-ink/95 z-[200] hidden flex-col items-center justify-center gap-6 p-6 backdrop-blur-sm" id="qrModal" onclick="closeQrModal()">
+  <button class="absolute top-5 right-5 w-10 h-10 text-cream-50 flex items-center justify-center hover:bg-cream-50/10 rounded-full transition-colors" aria-label="Close">
+    <span class="material-symbols-outlined">close</span>
+  </button>
+  <div class="bg-white p-4 rounded-2xl">
+    <img class="w-64 h-64 sm:w-80 sm:h-80" id="qrModalImg" src="" alt="QR Code"/>
+  </div>
+  <p class="font-display text-xl text-cream-50 text-center font-medium">Scan with your phone</p>
+</div>
+
+<!-- Lightbox -->
+<div class="fixed inset-0 bg-ink/95 z-[150] hidden items-center justify-center p-4 backdrop-blur-sm" id="lightbox" onclick="closeLightbox(event)">
+  <button class="absolute top-5 right-5 w-10 h-10 text-cream-50 flex items-center justify-center hover:bg-cream-50/10 rounded-full transition-colors" aria-label="Close">
+    <span class="material-symbols-outlined">close</span>
+  </button>
+  <img class="max-w-full max-h-full object-contain rounded-lg" id="lightboxImg" src="" alt=""/>
+</div>
+
+
+<script>
+/* ════════════════════════════════════════════
+   STATE
+════════════════════════════════════════════ */
+const STATE = {
+  stream: null,
+  capturing: false,
+  facingMode: 'user',
+  mirrored: true,
+  captureMode: 'single',
+  currentScreen: 'idle',
+  lastQrDataUrl: '',
+  lastEscpos: '',         // base64 ESC/POS bytes from last upload
+  lastPrintedId: null,    // marks an id as already printed
+};
+
+/* ════════════════════════════════════════════
+   BLUETOOTH THERMAL PRINTER (Web Bluetooth API)
+   Works in Chrome/Edge desktop + Android Chrome.
+   Not available on iOS Safari — fallback shown.
+════════════════════════════════════════════ */
+const PRINTER = {
+  device: null,
+  characteristic: null,
+  connected: false,
+  printing: false,
+  name: '',
+};
+
+// Common ESC/POS thermal-printer GATT profiles (tried in order)
+const PRINTER_PROFILES = [
+  { service: '000018f0-0000-1000-8000-00805f9b34fb', write: '00002af1-0000-1000-8000-00805f9b34fb' }, // generic 0x18F0
+  { service: '0000ff00-0000-1000-8000-00805f9b34fb', write: '0000ff02-0000-1000-8000-00805f9b34fb' }, // POS-58 variant
+  { service: '49535343-fe7d-4ae5-8fa9-9fafd205e455', write: '49535343-8841-43f4-a8d4-ecbe34729bb3' }, // ISSC/Microchip
+];
+
+function isWebBluetoothSupported() {
+  return typeof navigator !== 'undefined' && !!navigator.bluetooth;
+}
+
+async function bluetoothConnect() {
+  if (!isWebBluetoothSupported()) {
+    throw new Error('Web Bluetooth not supported. Use Chrome on desktop or Android.');
+  }
+  const device = await navigator.bluetooth.requestDevice({
+    acceptAllDevices: true,
+    optionalServices: PRINTER_PROFILES.map(p => p.service),
+  });
+  const server = await device.gatt.connect();
+
+  let writeChar = null;
+  for (const p of PRINTER_PROFILES) {
+    try {
+      const svc = await server.getPrimaryService(p.service);
+      writeChar = await svc.getCharacteristic(p.write);
+      if (writeChar) break;
+    } catch { /* try next profile */ }
+  }
+  if (!writeChar) {
+    try { device.gatt.disconnect(); } catch {}
+    throw new Error('Compatible printer service not found on this device.');
+  }
+
+  PRINTER.device = device;
+  PRINTER.characteristic = writeChar;
+  PRINTER.connected = true;
+  PRINTER.name = device.name || 'Bluetooth Printer';
+
+  device.addEventListener('gattserverdisconnected', () => {
+    PRINTER.connected = false;
+    PRINTER.characteristic = null;
+    updatePrinterUI();
+  });
+
+  localStorage.setItem('printerName', PRINTER.name);
+  updatePrinterUI();
+  return device;
+}
+
+function bluetoothDisconnect() {
+  try { PRINTER.device?.gatt?.disconnect(); } catch {}
+  PRINTER.device = null;
+  PRINTER.characteristic = null;
+  PRINTER.connected = false;
+  PRINTER.name = '';
+  localStorage.removeItem('printerName');
+  updatePrinterUI();
+}
+
+// Send ESC/POS bytes in BLE-friendly chunks
+async function bluetoothSendBytes(bytes) {
+  if (!PRINTER.characteristic) throw new Error('Printer not connected');
+  const CHUNK = 180; // safe for most BLE printers
+  PRINTER.printing = true;
+  try {
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const chunk = bytes.slice(i, Math.min(i + CHUNK, bytes.length));
+      await PRINTER.characteristic.writeValue(chunk);
+      // small delay so the printer's small buffer doesn't overflow
+      await sleep(18);
+    }
+  } finally {
+    PRINTER.printing = false;
+  }
+}
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+// Tiny test print payload (ESC @ init, centered text, line feed, cut)
+function buildTestPayload(label = 'PRINTER OK') {
+  const init   = [0x1b, 0x40];                     // ESC @
+  const center = [0x1b, 0x61, 0x01];               // ESC a 1
+  const bold   = [0x1b, 0x45, 0x01];               // ESC E 1
+  const unbold = [0x1b, 0x45, 0x00];
+  const feed   = [0x0a, 0x0a, 0x0a, 0x0a];
+  const cut    = [0x1d, 0x56, 0x42, 0x00];         // GS V B 0
+  const text = Array.from(label).map(c => c.charCodeAt(0) & 0xff);
+  return new Uint8Array([...init, ...center, ...bold, ...text, ...unbold, 0x0a, ...feed, ...cut]);
+}
+
+function updatePrinterUI() {
+  updateStatusStrip();
+  const badge = document.getElementById('printerBadge');
+  const help = document.getElementById('printerHelp');
+  const connectBtn = document.getElementById('connectPrinterBtn');
+  if (badge && connectBtn) {
+    if (PRINTER.connected) {
+      badge.textContent = 'Connected';
+      badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-success/15 text-success';
+      help.textContent = `Connected to ${PRINTER.name}`;
+      connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">link_off</span>Disconnect</span>';
+    } else {
+      badge.textContent = isWebBluetoothSupported() ? 'Not Connected' : 'Unavailable';
+      badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-cream-200 text-secondary';
+      help.textContent = isWebBluetoothSupported()
+        ? 'Connect a Bluetooth ESC/POS receipt printer (58mm).'
+        : 'Web Bluetooth not available on this browser. Use Chrome on desktop or Android.';
+      connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">bluetooth</span>Connect</span>';
+    }
+  }
+  // Update print receipt button label
+  const btnContent = document.getElementById('printReceiptBtnContent');
+  if (btnContent && !PRINTER.printing) {
+    btnContent.innerHTML = PRINTER.connected
+      ? '<span class="material-symbols-outlined text-xl">print</span> Print Receipt'
+      : '<span class="material-symbols-outlined text-xl">bluetooth</span> Connect & Print';
+  }
+}
+
+/* ── Settings handlers ────────────────────────── */
+async function onConnectPrinter() {
+  const status = document.getElementById('printerSettingStatus');
+  if (PRINTER.connected) {
+    bluetoothDisconnect();
+    status.textContent = 'Printer disconnected.';
+    status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
+    return;
+  }
+  if (!isWebBluetoothSupported()) {
+    status.textContent = 'Bluetooth not available on this browser.';
+    status.className = 'text-xs mt-3 min-h-[16px] text-error';
+    return;
+  }
+  status.textContent = 'Pairing…';
+  status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
+  try {
+    await bluetoothConnect();
+    status.textContent = `Connected to ${PRINTER.name}.`;
+    status.className = 'text-xs mt-3 min-h-[16px] text-success';
+  } catch (e) {
+    status.textContent = e.message || 'Failed to connect.';
+    status.className = 'text-xs mt-3 min-h-[16px] text-error';
+  }
+}
+
+async function onTestPrintTemplate() {
+  const status = document.getElementById('printerSettingStatus');
+  if (!window.PhotoboothOffline) {
+    status.textContent = 'Offline engine not ready yet — try again in a moment.';
+    status.className = 'text-xs mt-3 min-h-[16px] text-error';
+    return;
+  }
+  status.textContent = 'Rendering sample…';
+  status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
+  try {
+    // Build a placeholder photo blob from the same SAMPLE svg
+    const photoBlob = await (await fetch(SAMPLE_PHOTO_DATA_URL)).blob();
+    const cached = (await PhotoboothOffline.getCachedSettings()) || {};
+    const merged = { ...cached, ...SETTINGS_CACHE, template: TEMPLATE_DRAFT };
+    const logoBlob = await PhotoboothOffline.getCachedLogo();
+    const bytes = await PhotoboothOffline.buildReceipt(photoBlob, merged, logoBlob);
+    const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+    if (mode === 'wifi') {
+      const r = await fetch('/api/print', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ escpos: PhotoboothOffline.bytesToBase64(bytes), copies: 1 }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+    } else {
+      if (!PRINTER.connected) await bluetoothConnect();
+      await bluetoothSendBytes(bytes);
+    }
+    status.textContent = 'Template printed ✓';
+    status.className = 'text-xs mt-3 min-h-[16px] text-success';
+  } catch (e) {
+    status.textContent = 'Test print failed: ' + e.message;
+    status.className = 'text-xs mt-3 min-h-[16px] text-error';
+  }
+}
+
+async function onTestPrint() {
+  const status = document.getElementById('printerSettingStatus');
+  const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+  status.textContent = 'Printing test page…';
+  status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
+  if (mode === 'wifi') {
+    try {
+      const escpos = btoa(String.fromCharCode.apply(null, buildTestPayload('PRINTER OK')));
+      const r = await fetch('/api/print', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ escpos, copies: 1 }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      status.textContent = 'Test printed ✓';
+      status.className = 'text-xs mt-3 min-h-[16px] text-success';
+    } catch (e) {
+      status.textContent = 'Test print failed: ' + e.message;
+      status.className = 'text-xs mt-3 min-h-[16px] text-error';
+    }
+    return;
+  }
+  if (!PRINTER.connected) {
+    try { await bluetoothConnect(); } catch (e) {
+      status.textContent = 'Connect a printer first.';
+      status.className = 'text-xs mt-3 min-h-[16px] text-error';
+      return;
+    }
+  }
+  try {
+    await bluetoothSendBytes(buildTestPayload('PRINTER OK'));
+    status.textContent = 'Test printed ✓';
+    status.className = 'text-xs mt-3 min-h-[16px] text-success';
+  } catch (e) {
+    status.textContent = 'Test print failed: ' + e.message;
+    status.className = 'text-xs mt-3 min-h-[16px] text-error';
+  }
+}
+
+/* ── Printing-screen handler ──────────────────── */
+async function printReceipt() {
+  if (PRINTER.printing) return;
+  const btn = document.getElementById('printReceiptBtn');
+  const status = document.getElementById('printerStatusText');
+  const content = document.getElementById('printReceiptBtnContent');
+
+  if (!STATE.lastEscpos && !STATE.lastPhotoId) {
+    status.textContent = 'Nothing to print.';
+    return;
+  }
+
+  const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+  const copies = Math.max(1, Number(SETTINGS_CACHE.copies) || 1);
+
+  if (mode === 'wifi') {
+    btn.disabled = true;
+    content.innerHTML = '<span class="material-symbols-outlined text-xl animate-spin">progress_activity</span> Printing…';
+    status.textContent = `Sending to ${SETTINGS_CACHE.printerIp || 'printer'}…`;
+    status.className = 'text-xs text-secondary text-center min-h-[16px] mb-4';
+    try {
+      const body = STATE.lastPhotoId
+        ? { id: STATE.lastPhotoId, copies }
+        : { escpos: STATE.lastEscpos, copies };
+      const r = await fetch('/api/print', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || r.statusText);
+      content.innerHTML = '<span class="material-symbols-outlined text-xl">check_circle</span> Printed ✓';
+      status.textContent = `Printed ${copies} cop${copies === 1 ? 'y' : 'ies'} successfully.`;
+      status.className = 'text-xs text-success text-center min-h-[16px] mb-4';
+      setTimeout(() => {
+        content.innerHTML = '<span class="material-symbols-outlined text-xl">print</span> Print Again';
+        btn.disabled = false;
+      }, 2500);
+    } catch (e) {
+      content.innerHTML = '<span class="material-symbols-outlined text-xl">refresh</span> Retry Print';
+      status.textContent = 'Print failed: ' + e.message;
+      status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  // Auto-pair if needed
+  if (!PRINTER.connected) {
+    if (!isWebBluetoothSupported()) {
+      status.textContent = 'Bluetooth not available — use Chrome on desktop or Android.';
+      status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
+      return;
+    }
+    try {
+      status.textContent = 'Pairing with printer…';
+      status.className = 'text-xs text-secondary text-center min-h-[16px] mb-4';
+      await bluetoothConnect();
+    } catch (e) {
+      status.textContent = e.name === 'NotFoundError'
+        ? 'No printer selected.'
+        : 'Could not connect: ' + e.message;
+      status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
+      return;
+    }
+  }
+
+  // Print
+  btn.disabled = true;
+  content.innerHTML = '<span class="material-symbols-outlined text-xl animate-spin">progress_activity</span> Printing…';
+  status.textContent = `Sending to ${PRINTER.name}…`;
+  status.className = 'text-xs text-secondary text-center min-h-[16px] mb-4';
+
+  try {
+    const bytes = base64ToBytes(STATE.lastEscpos);
+    for (let i = 0; i < copies; i++) {
+      await bluetoothSendBytes(bytes);
+    }
+    content.innerHTML = '<span class="material-symbols-outlined text-xl">check_circle</span> Printed ✓';
+    status.textContent = `Printed ${copies} cop${copies === 1 ? 'y' : 'ies'} successfully.`;
+    status.className = 'text-xs text-success text-center min-h-[16px] mb-4';
+    // Pause the auto-return timer briefly so user can see success
+    setTimeout(() => {
+      content.innerHTML = '<span class="material-symbols-outlined text-xl">print</span> Print Again';
+      btn.disabled = false;
+    }, 2500);
+  } catch (e) {
+    content.innerHTML = '<span class="material-symbols-outlined text-xl">refresh</span> Retry Print';
+    status.textContent = 'Print failed: ' + e.message;
+    status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
+    btn.disabled = false;
+  }
+}
+
+let recTimerInterval = null;
+let recSeconds = 0;
+let printTimerInterval = null;
+let printProgressInterval = null;
+let idleTimeoutTimer = null;
+
+const PRINT_AUTO_RETURN_SECS = 15;
+const IDLE_AUTO_RETURN_MS = 90 * 1000;
+
+/* ════════════════════════════════════════════
+   SCREEN ROUTING
+════════════════════════════════════════════ */
+async function showScreen(name) {
+  STATE.currentScreen = name;
+  // Track the screen we came from (for the Settings back button), excluding
+  // returning-to-self and printing/idle transients we wouldn't navigate back to.
+  const current = document.querySelector('.screen.active')?.id?.replace('screen-', '');
+  if (current && current !== name && current !== 'settings') {
+    STATE.previousScreen = current;
+  }
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  const target = document.getElementById('screen-' + name);
+  if (target) target.classList.add('active');
+  window.scrollTo(0, 0);
+
+  const nav = document.getElementById('bottomNav');
+  if (name === 'idle') {
+    nav.classList.add('hidden');
+  } else {
+    nav.classList.remove('hidden');
+    nav.style.display = '';
+  }
+  document.querySelectorAll('#bottomNav button').forEach(b => {
+    b.classList.remove('bg-primary', 'text-on-primary');
+    b.classList.add('text-secondary');
+  });
+  const activeBtn = name === 'viewfinder' ? 'navSnap'
+                  : name === 'gallery'    ? 'navGallery'
+                  : name === 'settings'   ? 'navSettings'
+                  : null;
+  if (activeBtn) {
+    const btn = document.getElementById(activeBtn);
+    btn.classList.add('bg-primary', 'text-on-primary');
+    btn.classList.remove('text-secondary');
+  }
+
+  const statusMap = {
+    idle: 'Ready', viewfinder: 'Live',
+    printing: 'Processing', gallery: 'Browsing', settings: 'Config',
+  };
+  document.getElementById('statusText').textContent = statusMap[name] || 'Active';
+
+  if (name === 'viewfinder') {
+    if (!STATE.stream) await startCamera();
+    armIdleTimeout();
+  } else {
+    if (name !== 'printing') stopCamera();
+    disarmIdleTimeout();
+    if (name !== 'idle' && name !== 'printing') armIdleTimeout();
+  }
+}
+
+function goToViewfinder() { showScreen('viewfinder'); }
+
+function resetToIdle() {
+  stopCamera();
+  clearPrintTimer();
+  disarmIdleTimeout();
+  STATE.previousScreen = null;
+  showScreen('idle');
+}
+
+function exitSettings() {
+  showScreen('idle');
+}
+
+/* ── PIN lock ───────────────────────────────── */
+const PIN_KEY = 'photobooth_pin';
+let pinResolver = null;
+
+function getSavedPin() {
+  try { return localStorage.getItem(PIN_KEY) || ''; } catch { return ''; }
+}
+function setSavedPin(pin) {
+  try { if (pin) localStorage.setItem(PIN_KEY, pin); else localStorage.removeItem(PIN_KEY); } catch {}
+}
+
+function promptPin(title, hint) {
+  return new Promise(resolve => {
+    pinResolver = resolve;
+    document.getElementById('pinTitle').textContent = title || 'Enter PIN';
+    document.getElementById('pinHint').textContent = hint || '';
+    document.getElementById('pinInput').value = '';
+    document.getElementById('pinError').textContent = '';
+    const modal = document.getElementById('pinModal');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    setTimeout(() => document.getElementById('pinInput').focus(), 50);
+  });
+}
+
+function submitPinPrompt() {
+  const v = document.getElementById('pinInput').value.trim();
+  if (v.length !== 4) {
+    document.getElementById('pinError').textContent = 'PIN must be 4 digits';
+    document.getElementById('pinError').className = 'text-xs min-h-[16px] mb-3 text-error';
+    return;
+  }
+  const r = pinResolver; pinResolver = null;
+  closePinPrompt();
+  if (r) r(v);
+}
+
+function closePinPrompt() {
+  const modal = document.getElementById('pinModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  if (pinResolver) { const r = pinResolver; pinResolver = null; r(null); }
+}
+
+async function enterSettings() {
+  const saved = getSavedPin();
+  if (!saved) { showScreen('settings'); return; }
+  const entered = await promptPin('Enter PIN', 'Operator access required');
+  if (entered === saved) { showScreen('settings'); }
+  else if (entered !== null) { alert('Wrong PIN'); }
+}
+
+async function onSetPin() {
+  const a = await promptPin('Choose PIN', '4 digits');
+  if (!a) return;
+  const b = await promptPin('Confirm PIN', 'Re-enter the same 4 digits');
+  if (!b) return;
+  if (a !== b) { alert('PINs did not match'); return; }
+  setSavedPin(a);
+  renderPinStatus();
+}
+
+async function onRemovePin() {
+  const saved = getSavedPin();
+  if (!saved) return;
+  const entered = await promptPin('Confirm current PIN', 'To disable lock');
+  if (entered !== saved) { if (entered !== null) alert('Wrong PIN'); return; }
+  setSavedPin('');
+  renderPinStatus();
+}
+
+function renderPinStatus() {
+  const has = !!getSavedPin();
+  const el = document.getElementById('pinStatusBadge');
+  const setBtn = document.getElementById('pinSetBtn');
+  const rmBtn = document.getElementById('pinRemoveBtn');
+  if (el)    el.textContent = has ? 'PIN: ON' : 'PIN: OFF';
+  if (setBtn) setBtn.textContent = has ? 'Change PIN' : 'Set PIN';
+  if (rmBtn)  rmBtn.style.display = has ? '' : 'none';
+}
+
+function goBack() {
+  // Settings → wherever we came from (defaults to idle).
+  const prev = STATE.previousScreen;
+  if (prev && prev !== 'settings') {
+    showScreen(prev);
+  } else {
+    showScreen('idle');
+  }
+}
+
+/* ════════════════════════════════════════════
+   IDLE TIMEOUT
+════════════════════════════════════════════ */
+function armIdleTimeout() {
+  disarmIdleTimeout();
+  idleTimeoutTimer = setTimeout(() => {
+    if (STATE.capturing) return;
+    resetToIdle();
+  }, IDLE_AUTO_RETURN_MS);
+}
+function disarmIdleTimeout() { clearTimeout(idleTimeoutTimer); idleTimeoutTimer = null; }
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => {
+  document.addEventListener(ev, () => {
+    if (STATE.currentScreen !== 'idle' && STATE.currentScreen !== 'printing') armIdleTimeout();
+  }, { passive: true });
+});
+
+/* ════════════════════════════════════════════
+   MODE
+════════════════════════════════════════════ */
+function setMode(mode) {
+  if (STATE.capturing) return;
+  STATE.captureMode = mode;
+  document.getElementById('modeSingle').classList.toggle('active', mode === 'single');
+  document.getElementById('modeStrip').classList.toggle('active', mode === 'strip');
+  document.getElementById('modeGrid').classList.toggle('active', mode === 'grid');
+
+  const preview = document.getElementById('stripPreview');
+  const thumb3 = document.getElementById('thumb3');
+  if (mode === 'strip' || mode === 'grid') {
+    preview.classList.remove('hidden');
+    preview.classList.add('flex');
+    thumb3.classList.toggle('hidden', mode !== 'grid');
+    resetStripThumbs(mode === 'grid' ? 4 : 3);
+  } else {
+    preview.classList.add('hidden');
+    preview.classList.remove('flex');
+  }
+  const btn = document.getElementById('captureBtn');
+  if (!btn.disabled) btn.textContent = captureBtnLabel(mode);
+}
+
+function captureBtnLabel(mode) {
+  if (mode === 'strip') return 'Start Strip';
+  if (mode === 'grid') return 'Start Grid';
+  return 'Take Photo';
+}
+
+function resetStripThumbs(count = 3) {
+  for (let i = 0; i < 4; i++) {
+    const t = document.getElementById(`thumb${i}`);
+    if (!t) continue;
+    t.innerHTML = String(i + 1);
+    t.classList.remove('active', 'done');
+  }
+}
+
+/* ════════════════════════════════════════════
+   CAMERA
+════════════════════════════════════════════ */
+async function startCamera() {
+  document.getElementById('camErrorOverlay').classList.add('hidden');
+  document.getElementById('camErrorOverlay').classList.remove('flex');
+  document.getElementById('cameraPlaceholder').style.display = '';
+
+  if (STATE.stream) { STATE.stream.getTracks().forEach(t => t.stop()); STATE.stream = null; }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showCamError('Camera API not supported on this browser.');
+    return;
+  }
+
+  try {
+    STATE.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: STATE.facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false,
+    });
+    const video = document.getElementById('cameraVideo');
+    video.srcObject = STATE.stream;
+    video.classList.remove('hidden');
+    applyMirror();
+    document.getElementById('cameraPlaceholder').style.display = 'none';
+    document.getElementById('cameraQuickControls').style.display = '';
+    document.getElementById('captureBtn').disabled = false;
+    document.getElementById('captureBtn').textContent = captureBtnLabel(STATE.captureMode);
+    document.getElementById('captureHint').textContent = 'Strike a pose, then tap the button.';
+    setStatus('');
+    startRecTimer();
+  } catch (e) {
+    const msg = e.name === 'NotAllowedError' ? 'Please allow camera access in your browser.'
+              : e.name === 'NotFoundError'   ? 'No camera detected on this device.'
+              : 'Camera error: ' + e.message;
+    showCamError(msg);
+  }
+}
+
+function showCamError(msg) {
+  const overlay = document.getElementById('camErrorOverlay');
+  overlay.classList.remove('hidden');
+  overlay.classList.add('flex');
+  document.getElementById('camErrorMsg').textContent = msg;
+  document.getElementById('cameraPlaceholder').style.display = 'none';
+  document.getElementById('cameraQuickControls').style.display = 'none';
+  document.getElementById('captureBtn').disabled = true;
+  document.getElementById('captureBtn').textContent = 'Take Photo';
+  document.getElementById('captureHint').textContent = '';
+  stopRecTimer();
+}
+
+function stopCamera() {
+  if (STATE.stream) { STATE.stream.getTracks().forEach(t => t.stop()); STATE.stream = null; }
+  const video = document.getElementById('cameraVideo');
+  video.srcObject = null;
+  video.classList.add('hidden');
+  document.getElementById('cameraPlaceholder').style.display = '';
+  document.getElementById('cameraQuickControls').style.display = 'none';
+  document.getElementById('captureBtn').disabled = true;
+  document.getElementById('captureBtn').textContent = 'Take Photo';
+  document.getElementById('captureHint').textContent = 'Initializing camera…';
+  stopRecTimer();
+}
+
+function flipCamera() {
+  if (STATE.capturing) return;
+  STATE.facingMode = STATE.facingMode === 'user' ? 'environment' : 'user';
+  STATE.mirrored = STATE.facingMode === 'user';
+  updateMirrorBtn();
+  startCamera();
+}
+
+function toggleMirror() {
+  if (STATE.capturing) return;
+  STATE.mirrored = !STATE.mirrored;
+  applyMirror();
+  updateMirrorBtn();
+}
+
+function applyMirror() {
+  document.getElementById('cameraVideo').style.transform = STATE.mirrored ? 'scaleX(-1)' : 'none';
+}
+
+function updateMirrorBtn() {
+  document.getElementById('mirrorBtn').innerHTML =
+    `<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">flip</span>Mirror: ${STATE.mirrored ? 'On' : 'Off'}</span>`;
+}
+
+function startRecTimer() {
+  recSeconds = 0;
+  clearInterval(recTimerInterval);
+  recTimerInterval = setInterval(() => {
+    recSeconds++;
+    const m = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+    const s = String(recSeconds % 60).padStart(2, '0');
+    document.getElementById('recTimer').textContent = `${m}:${s}`;
+  }, 1000);
+}
+
+function stopRecTimer() {
+  clearInterval(recTimerInterval);
+  document.getElementById('recTimer').textContent = '00:00';
+}
+
+/* ════════════════════════════════════════════
+   CAPTURE
+════════════════════════════════════════════ */
+async function triggerCapture() {
+  if (STATE.capturing || !STATE.stream) return;
+  STATE.capturing = true;
+  document.body.classList.add('is-capturing');
+  document.getElementById('captureBtn').disabled = true;
+  document.getElementById('captureBtn').textContent = 'Capturing…';
+  document.getElementById('captureHint').textContent = '';
+
+  try {
+    if (STATE.captureMode === 'strip') await captureStrip();
+    else if (STATE.captureMode === 'grid') await captureGrid();
+    else await captureSingle();
+  } catch (e) {
+    setStatus('Capture error: ' + e.message, true);
+  }
+
+  STATE.capturing = false;
+  document.body.classList.remove('is-capturing');
+  document.getElementById('captureBtn').disabled = !STATE.stream;
+  document.getElementById('captureBtn').textContent = captureBtnLabel(STATE.captureMode);
+}
+
+async function captureSingle() {
+  const seconds = Number(document.getElementById('countdown').value) || 3;
+  await countdown(seconds, 'Get Ready');
+  await flash();
+  const blob = await captureFrame();
+  setStatus('Uploading…');
+  await uploadSingle(blob);
+}
+
+let retakeResolver = null;
+let retakeTimer = null;
+function confirmKeepPhoto(blob) {
+  return new Promise(resolve => {
+    retakeResolver = resolve;
+    const url = URL.createObjectURL(blob);
+    const img = document.getElementById('retakePreview');
+    img.onload = () => URL.revokeObjectURL(url);
+    img.src = url;
+    const overlay = document.getElementById('retakeOverlay');
+    overlay.classList.remove('hidden');
+    overlay.classList.add('flex');
+    let remaining = 5;
+    document.getElementById('retakeCountdown').textContent = String(remaining);
+    clearInterval(retakeTimer);
+    retakeTimer = setInterval(() => {
+      remaining--;
+      document.getElementById('retakeCountdown').textContent = String(Math.max(0, remaining));
+      if (remaining <= 0) resolveRetake(true);
+    }, 1000);
+  });
+}
+
+function resolveRetake(keep) {
+  clearInterval(retakeTimer); retakeTimer = null;
+  const overlay = document.getElementById('retakeOverlay');
+  overlay.classList.add('hidden');
+  overlay.classList.remove('flex');
+  if (retakeResolver) { const r = retakeResolver; retakeResolver = null; r(keep); }
+}
+
+async function captureStrip() {
+  resetStripThumbs(3);
+  const seconds = Number(document.getElementById('countdown').value) || 3;
+  const blobs = [];
+  for (let i = 0; i < 3; i++) {
+    document.getElementById(`thumb${i}`).classList.add('active');
+    await countdown(seconds, `Shot ${i + 1} of 3`);
+    await flash();
+    const blob = await captureFrame();
+    blobs.push(blob);
+    const url = URL.createObjectURL(blob);
+    const t = document.getElementById(`thumb${i}`);
+    t.innerHTML = `<img src="${url}" alt="frame ${i+1}">`;
+    t.classList.remove('active');
+    t.classList.add('done');
+    if (i < 2) await sleep(500);
+  }
+  setStatus('Uploading strip…');
+  await uploadStrip(blobs);
+}
+
+async function captureGrid() {
+  resetStripThumbs(4);
+  const seconds = Number(document.getElementById('countdown').value) || 3;
+  const blobs = [];
+  for (let i = 0; i < 4; i++) {
+    document.getElementById(`thumb${i}`).classList.add('active');
+    await countdown(seconds, `Shot ${i + 1} of 4`);
+    await flash();
+    const blob = await captureFrame();
+    blobs.push(blob);
+    const url = URL.createObjectURL(blob);
+    const t = document.getElementById(`thumb${i}`);
+    t.innerHTML = `<img src="${url}" alt="frame ${i+1}">`;
+    t.classList.remove('active');
+    t.classList.add('done');
+    if (i < 3) await sleep(500);
+  }
+  setStatus('Uploading grid…');
+  await uploadGrid(blobs);
+}
+
+async function countdown(seconds, label) {
+  const overlay = document.getElementById('countdownOverlay');
+  const numEl = document.getElementById('countdownNumber');
+  const labelEl = document.getElementById('countdownLabel');
+  overlay.classList.remove('hidden');
+  overlay.classList.add('flex');
+  labelEl.textContent = label;
+  for (let i = seconds; i >= 1; i--) {
+    numEl.textContent = i;
+    await sleep(1000);
+  }
+  numEl.textContent = '✨';
+  await sleep(450);
+  overlay.classList.add('hidden');
+  overlay.classList.remove('flex');
+}
+
+function flash() {
+  return new Promise(resolve => {
+    const el = document.getElementById('flashEffect');
+    el.style.opacity = '1';
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(resolve, 150); }, 80);
+  });
+}
+
+function captureFrame() {
+  const video = document.getElementById('cameraVideo');
+  const canvas = document.getElementById('captureCanvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  if (STATE.mirrored) { ctx.translate(canvas.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(video, 0, 0);
+  if (STATE.mirrored) ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+}
+
+/* ════════════════════════════════════════════
+   UPLOAD
+════════════════════════════════════════════ */
+async function uploadSingle(blob) {
+  // Print-first, sync-second: works offline.
+  const localUrl = URL.createObjectURL(blob);
+  STATE.lastPhotoId = '';
+  STATE.lastEscpos = '';
+  setStatus('');
+  showPrintingScreen(localUrl, '', 'single');
+
+  // 1) Build ESC/POS client-side from cached settings + logo
+  const renderTask = (async () => {
+    try {
+      const cached = (await PhotoboothOffline.getCachedSettings()) || {};
+      const merged = { ...cached, ...SETTINGS_CACHE };
+      const logoBlob = await PhotoboothOffline.getCachedLogo();
+      const bytes = await PhotoboothOffline.buildReceipt(blob, merged, logoBlob);
+      STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
+      if (SETTINGS_CACHE.autoPrint) { try { await printReceipt(); } catch {} }
+    } catch (e) {
+      setStatus('Render failed: ' + e.message, true);
+    }
+  })();
+
+  // 2) Server upload runs in background; queue on failure
+  (async () => {
+    try {
+      const fd = new FormData();
+      fd.append('photo', blob, 'photo.jpg');
+      const res = await fetch('/api/photos/upload', { method: 'POST', body: fd });
+      if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+      const data = await res.json();
+      STATE.lastPhotoId = data.id || '';
+      if (data.qr) {
+        STATE.lastQrDataUrl = data.qr;
+        document.getElementById('printQr').src = data.qr;
+        document.getElementById('printQrWrap').classList.remove('hidden');
+      }
+      loadGallery();
+    } catch {
+      await PhotoboothOffline.enqueueUpload('single', blob);
+      updateQueueIndicator();
+    }
+  })();
+
+  await renderTask;
+}
+
+async function uploadStrip(blobs) {
+  await uploadMulti(blobs, 'strip', '/api/photos/upload-strip', 'stripUrl');
+}
+
+async function uploadGrid(blobs) {
+  await uploadMulti(blobs, 'grid', '/api/photos/upload-grid', 'gridUrl');
+}
+
+async function uploadMulti(blobs, mode, endpoint, urlKey) {
+  // Print-first, sync-second: build composite + ESC/POS in-browser, BT print,
+  // then attempt server upload in the background. Queues on failure.
+  STATE.lastPhotoId = '';
+  STATE.lastEscpos = '';
+  setStatus('');
+
+  // Build composite locally so the preview screen has something to show
+  const cached = (await PhotoboothOffline.getCachedSettings()) || {};
+  const merged = { ...cached, ...SETTINGS_CACHE };
+  let compositeBlob, localUrl = '';
+  try {
+    compositeBlob = mode === 'grid'
+      ? await PhotoboothOffline.compositeGrid(blobs, merged.paperWidth)
+      : await PhotoboothOffline.compositeStrip(blobs, merged.paperWidth);
+    localUrl = URL.createObjectURL(compositeBlob);
+  } catch (e) {
+    setStatus('Composite failed: ' + e.message, true);
+    return;
+  }
+  showPrintingScreen(localUrl, '', mode);
+
+  const renderTask = (async () => {
+    try {
+      const logoBlob = await PhotoboothOffline.getCachedLogo();
+      const bytes = await PhotoboothOffline.buildReceipt(compositeBlob, merged, logoBlob);
+      STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
+      if (SETTINGS_CACHE.autoPrint) { try { await printReceipt(); } catch {} }
+    } catch (e) {
+      setStatus('Render failed: ' + e.message, true);
+    }
+  })();
+
+  (async () => {
+    try {
+      const fd = new FormData();
+      blobs.forEach((b, i) => fd.append('photos', b, `frame${i + 1}.jpg`));
+      const res = await fetch(endpoint, { method: 'POST', body: fd });
+      if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+      const data = await res.json();
+      STATE.lastPhotoId = data.id || '';
+      if (data[urlKey]) {
+        document.getElementById('printPhoto')?.setAttribute('src', data[urlKey]);
+      }
+      if (data.qr) {
+        STATE.lastQrDataUrl = data.qr;
+        document.getElementById('printQr').src = data.qr;
+        document.getElementById('printQrWrap').classList.remove('hidden');
+      }
+      loadGallery();
+    } catch {
+      await PhotoboothOffline.enqueueUpload(mode, blobs);
+      updateQueueIndicator();
+    }
+  })();
+
+  await renderTask;
+}
+
+function setStatus(msg, isError) {
+  const el = document.getElementById('uploadStatus');
+  el.textContent = msg;
+  el.className = 'w-full mt-1 text-xs text-center min-h-[18px]' + (isError ? ' text-error' : ' text-secondary');
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+/* ════════════════════════════════════════════
+   PRINTING SCREEN
+════════════════════════════════════════════ */
+function showPrintingScreen(photoUrl, qrDataUrl, mode) {
+  STATE.lastQrDataUrl = qrDataUrl || '';
+
+  const receiptEl = document.getElementById('printingReceipt');
+  receiptEl.classList.remove('animate-receipt');
+  void receiptEl.offsetWidth;
+  receiptEl.classList.add('animate-receipt');
+
+  renderReceiptPreview('printingReceiptBody', { photoUrl });
+
+  document.getElementById('printingTitle').textContent =
+    mode === 'strip' ? 'Your strip is ready' :
+    mode === 'grid'  ? 'Your grid is ready'  :
+                       'Your photo is ready';
+  document.getElementById('printingSubtitle').textContent = 'Scan the code below to take it home digitally.';
+
+  if (qrDataUrl) {
+    document.getElementById('printQr').src = qrDataUrl;
+    document.getElementById('printQrWrap').classList.remove('hidden');
+  } else {
+    document.getElementById('printQrWrap').classList.add('hidden');
+  }
+
+  animateProgress();
+  showScreen('printing');
+  // Reset the Print Receipt button to a fresh state
+  const btn = document.getElementById('printReceiptBtn');
+  if (btn) btn.disabled = false;
+  document.getElementById('printerStatusText').textContent = '';
+  updatePrinterUI();
+  startPrintTimer();
+}
+
+function animateProgress() {
+  const bar = document.getElementById('progressBar');
+  const pct = document.getElementById('progressPct');
+  let p = 0;
+  clearInterval(printProgressInterval);
+  printProgressInterval = setInterval(() => {
+    p += 4;
+    if (p > 100) { p = 100; clearInterval(printProgressInterval); }
+    bar.style.width = p + '%';
+    pct.textContent = p + '%';
+  }, 60);
+}
+
+function startPrintTimer() {
+  clearPrintTimer();
+  let timeLeft = PRINT_AUTO_RETURN_SECS;
+  const valEl = document.getElementById('printTimerVal');
+  const barEl = document.getElementById('printTimerBar');
+  valEl.textContent = timeLeft;
+  barEl.style.width = '100%';
+
+  printTimerInterval = setInterval(() => {
+    timeLeft--;
+    valEl.textContent = timeLeft;
+    barEl.style.width = (timeLeft / PRINT_AUTO_RETURN_SECS * 100) + '%';
+    if (timeLeft <= 0) {
+      clearPrintTimer();
+      finishSession();
+    }
+  }, 1000);
+}
+
+function clearPrintTimer() {
+  clearInterval(printTimerInterval);
+  clearInterval(printProgressInterval);
+}
+
+function takeAnother() {
+  clearPrintTimer();
+  showScreen('viewfinder');
+}
+
+function finishSession() {
+  clearPrintTimer();
+  showScreen('gallery');
+  loadGallery();
+}
+
+/* ════════════════════════════════════════════
+   QR MODAL
+════════════════════════════════════════════ */
+function openQrModal() {
+  if (!STATE.lastQrDataUrl) return;
+  document.getElementById('qrModalImg').src = STATE.lastQrDataUrl;
+  const modal = document.getElementById('qrModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeQrModal() {
+  const modal = document.getElementById('qrModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+/* ════════════════════════════════════════════
+   SETTINGS
+════════════════════════════════════════════ */
+const borderFrameMap = ['none', 'classic', 'polaroid'];
+const borderLabelMap = ['None', 'Classic', 'Polaroid'];
+
+function updateBorderMode(val) {
+  document.getElementById('borderLabel').textContent = borderLabelMap[val];
+}
+
+window.SETTINGS_CACHE = {};
+window.TEMPLATE_DRAFT = [];
+
+/* ── Template editor ───────────────────────────── */
+function templateFromCurrentFields() {
+  const blocks = [];
+  const ev = document.getElementById('eventName').value.trim();
+  const sub = document.getElementById('subtitle').value.trim();
+  const ftr = document.getElementById('footer').value.trim();
+  if (ev)  blocks.push({ type: 'text', text: ev, align: 'center', bold: true });
+  if (sub) blocks.push({ type: 'text', text: sub, align: 'center' });
+  blocks.push({ type: 'separator' });
+  blocks.push({ type: 'photo' });
+  blocks.push({ type: 'separator' });
+  if (ftr) blocks.push({ type: 'text', text: ftr, align: 'center' });
+  blocks.push({ type: 'feed', lines: 4 });
+  return blocks;
+}
+
+function resetTemplate() {
+  TEMPLATE_DRAFT = templateFromCurrentFields();
+  renderBlockList();
+}
+
+function addBlock(type) {
+  const defaults = {
+    text:      { type: 'text', text: 'New line', align: 'center', bold: false, double: false },
+    separator: { type: 'separator', char: '-' },
+    feed:      { type: 'feed', lines: 1 },
+    logo:      { type: 'logo' },
+    photo:     { type: 'photo' },
+  };
+  TEMPLATE_DRAFT.push(defaults[type]);
+  renderBlockList();
+}
+
+function removeBlock(idx) {
+  TEMPLATE_DRAFT.splice(idx, 1);
+  renderBlockList();
+}
+
+function moveBlock(idx, dir) {
+  const j = idx + dir;
+  if (j < 0 || j >= TEMPLATE_DRAFT.length) return;
+  const tmp = TEMPLATE_DRAFT[idx];
+  TEMPLATE_DRAFT[idx] = TEMPLATE_DRAFT[j];
+  TEMPLATE_DRAFT[j] = tmp;
+  renderBlockList();
+}
+
+function updateBlock(idx, patch) {
+  TEMPLATE_DRAFT[idx] = { ...TEMPLATE_DRAFT[idx], ...patch };
+  renderBlockList();
+}
+
+function blockSummary(b) {
+  if (b.type === 'text')      return `“${(b.text || '').slice(0, 40)}”`;
+  if (b.type === 'separator') return `repeat ‘${b.char || '-'}’`;
+  if (b.type === 'feed')      return `${b.lines || 1} line${b.lines === 1 ? '' : 's'}`;
+  if (b.type === 'logo')      return 'event logo';
+  if (b.type === 'photo')     return 'captured photo';
+  return '';
+}
+
+function renderTemplatePreview() {
+  renderReceiptPreview('templatePreviewBody', {
+    blocks: TEMPLATE_DRAFT,
+    photoUrl: SAMPLE_PHOTO_DATA_URL,
+    paperWidth: SETTINGS_CACHE.paperWidth || 576,
+  });
+}
+
+function renderBlockList() {
+  renderTemplatePreview();
+  const list = document.getElementById('blockList');
+  if (!list) return;
+  if (!TEMPLATE_DRAFT.length) {
+    list.innerHTML = '<p class="text-xs text-secondary">No blocks. Add some below.</p>';
+    return;
+  }
+  list.innerHTML = TEMPLATE_DRAFT.map((b, i) => {
+    const editor = b.type === 'text' ? `
+        <div class="mt-2 flex flex-col gap-2">
+          <input type="text" class="bg-cream-100 border border-outline rounded-lg px-2 py-1.5 text-sm" value="${(b.text || '').replace(/"/g, '&quot;')}" oninput="updateBlock(${i}, { text: this.value })"/>
+          <div class="flex gap-3 text-[11px] items-center">
+            <select class="bg-cream-100 border border-outline rounded-md px-2 py-1" onchange="updateBlock(${i}, { align: this.value })">
+              <option value="left"   ${b.align === 'left'   ? 'selected' : ''}>Left</option>
+              <option value="center" ${(!b.align || b.align === 'center') ? 'selected' : ''}>Center</option>
+              <option value="right"  ${b.align === 'right'  ? 'selected' : ''}>Right</option>
+            </select>
+            <label class="flex items-center gap-1"><input type="checkbox" ${b.bold ? 'checked' : ''} onchange="updateBlock(${i}, { bold: this.checked })"/> Bold</label>
+            <label class="flex items-center gap-1"><input type="checkbox" ${b.double ? 'checked' : ''} onchange="updateBlock(${i}, { double: this.checked })"/> Double</label>
+          </div>
+        </div>` :
+      b.type === 'separator' ? `
+        <div class="mt-2 flex items-center gap-2 text-[11px]">
+          <label>Char:</label>
+          <input type="text" maxlength="1" class="bg-cream-100 border border-outline rounded-md px-2 py-1 w-12 text-center" value="${b.char || '-'}" oninput="updateBlock(${i}, { char: this.value })"/>
+        </div>` :
+      b.type === 'feed' ? `
+        <div class="mt-2 flex items-center gap-2 text-[11px]">
+          <label>Lines:</label>
+          <input type="number" min="1" max="8" class="bg-cream-100 border border-outline rounded-md px-2 py-1 w-16 text-center" value="${b.lines || 1}" oninput="updateBlock(${i}, { lines: Number(this.value) })"/>
+        </div>` : '';
+
+    return `
+      <div class="bg-cream-100 border border-outline rounded-xl px-3 py-2.5">
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] uppercase tracking-wider text-secondary font-medium w-16">${b.type}</span>
+          <span class="text-xs text-ink flex-1 truncate">${blockSummary(b)}</span>
+          <button type="button" class="text-secondary hover:text-ink px-1" onclick="moveBlock(${i}, -1)" title="Move up">↑</button>
+          <button type="button" class="text-secondary hover:text-ink px-1" onclick="moveBlock(${i}, 1)" title="Move down">↓</button>
+          <button type="button" class="text-error hover:opacity-70 px-1" onclick="removeBlock(${i})" title="Remove">✕</button>
+        </div>
+        ${editor}
+      </div>`;
+  }).join('');
+}
+
+/* ── Sync / offline queue ─────────────────────── */
+function setSyncStatus(msg) {
+  console.log('[sync]', msg);
+}
+
+async function updateQueueIndicator() {
+  if (!window.PhotoboothOffline) return;
+  try {
+    const items = await PhotoboothOffline.queueList();
+    const wrap = document.getElementById('stSync');
+    document.getElementById('stSyncLabel').textContent = String(items.length);
+    wrap.classList.toggle('hidden', items.length === 0);
+  } catch {}
+}
+
+function updateStatusStrip() {
+  const strip = document.getElementById('statusStrip');
+  if (!strip) return;
+  // Printer dot
+  const printerDot = document.getElementById('stPrinterDot');
+  const printerLabel = document.getElementById('stPrinterLabel');
+  const mode = (SETTINGS_CACHE.connectionMode || 'bluetooth');
+  const ready = mode === 'wifi' ? !!SETTINGS_CACHE.printerIp : (typeof PRINTER !== 'undefined' && PRINTER.connected);
+  printerDot.className = 'w-2 h-2 rounded-full ' + (ready ? 'bg-success' : 'bg-warning');
+  printerLabel.textContent = mode === 'wifi'
+    ? (ready ? 'Wi-Fi printer' : 'Set printer IP')
+    : (ready ? (PRINTER.name || 'BT printer') : 'Pair BT printer');
+  // Network dot
+  const online = navigator.onLine;
+  const netDot = document.getElementById('stNetDot');
+  const netLabel = document.getElementById('stNetLabel');
+  netDot.className = 'w-2 h-2 rounded-full ' + (online ? 'bg-success' : 'bg-warning');
+  netLabel.textContent = online ? 'Online' : 'Offline';
+  // Whole strip amber when offline or printer not ready
+  if (!online) {
+    strip.style.background = '#fef3c7';
+    strip.style.borderColor = '#fbbf24';
+  } else {
+    strip.style.background = '';
+    strip.style.borderColor = '';
+  }
+}
+
+window.addEventListener('online',  updateStatusStrip);
+window.addEventListener('offline', updateStatusStrip);
+
+async function syncNow() {
+  if (!window.PhotoboothOffline || !navigator.onLine) return;
+  const { synced } = await PhotoboothOffline.tryDrainQueue();
+  if (synced > 0) loadGallery();
+  updateQueueIndicator();
+}
+
+window.addEventListener('online', syncNow);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+setInterval(syncNow, 30000);
+
+/* ── Receipt preview (on-screen mockup) ──────── */
+const SAMPLE_PHOTO_DATA_URL = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'>
+    <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+      <stop offset='0' stop-color='%23b8c5d8'/><stop offset='1' stop-color='%23d8c4a8'/></linearGradient></defs>
+    <rect width='400' height='300' fill='url(%23g)'/>
+    <text x='200' y='165' text-anchor='middle' font-family='Helvetica, Arial' font-size='42' font-weight='700' fill='white' opacity='0.85'>SAMPLE</text>
+  </svg>`
+);
+
+function renderReceiptPreview(targetId, options = {}) {
+  const body = document.getElementById(targetId);
+  if (!body) return;
+  const blocks = options.blocks || (
+    (Array.isArray(SETTINGS_CACHE.template) && SETTINGS_CACHE.template.length)
+      ? SETTINGS_CACHE.template
+      : templateFromCurrentFields()
+  );
+  const photoUrl = options.photoUrl || '';
+  const paperWidth = options.paperWidth || SETTINGS_CACHE.paperWidth || 576;
+  const dashCount = paperWidth >= 576 ? 32 : 24;
+  const html = blocks.map(b => {
+    if (b.type === 'photo') {
+      return `<div class="w-full bg-cream-200 my-1 overflow-hidden">
+        <img class="w-full object-contain" src="${photoUrl || ''}" alt=""/>
+      </div>`;
+    }
+    if (b.type === 'logo') {
+      return `<div class="w-full flex justify-center my-1">
+        <img class="max-w-full max-h-20 object-contain" src="/uploads/_logo.png?t=${Date.now()}" alt=""/>
+      </div>`;
+    }
+    if (b.type === 'separator') {
+      const ch = (b.char || '-').slice(0, 1);
+      return `<div class="text-[8px] text-center leading-none opacity-80 my-0.5">${ch.repeat(dashCount)}</div>`;
+    }
+    if (b.type === 'feed') {
+      const h = Math.max(1, Math.min(8, Number(b.lines) || 1)) * 6;
+      return `<div style="height:${h}px"></div>`;
+    }
+    if (b.type === 'text') {
+      const align = b.align === 'left' ? 'text-left' : b.align === 'right' ? 'text-right' : 'text-center';
+      const weight = b.bold ? 'font-bold' : '';
+      const size = b.double ? 'text-[13px]' : 'text-[9px]';
+      const safe = String(b.text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      return `<div class="${align} ${weight} ${size} leading-tight">${safe}</div>`;
+    }
+    return '';
+  }).join('');
+  body.innerHTML = html;
+}
+
+/* ── Logo upload ──────────────────────────────── */
+async function refreshLogoStatus() {
+  try {
+    const r = await fetch('/api/logo');
+    const data = await r.json();
+    document.getElementById('logoStatus').textContent = data.exists ? 'uploaded' : 'none';
+    document.getElementById('logoRemoveBtn').style.display = data.exists ? '' : 'none';
+  } catch {}
+}
+
+async function onLogoUpload(ev) {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('logo', file);
+  try {
+    const r = await fetch('/api/logo', { method: 'POST', body: fd });
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    refreshLogoStatus();
+  } catch (e) {
+    alert('Logo upload failed: ' + e.message);
+  } finally {
+    ev.target.value = '';
+  }
+}
+
+async function onLogoRemove() {
+  try {
+    await fetch('/api/logo', { method: 'DELETE' });
+    refreshLogoStatus();
+  } catch {}
+}
+
+function setPaperWidth(dots) {
+  const w = dots >= 576 ? 576 : 384;
+  SETTINGS_CACHE.paperWidth = w;
+  document.getElementById('paper58').classList.toggle('active', w === 384);
+  document.getElementById('paper80').classList.toggle('active', w === 576);
+}
+
+function setConnectionMode(mode) {
+  SETTINGS_CACHE.connectionMode = mode;
+  document.getElementById('connModeBluetooth').classList.toggle('active', mode === 'bluetooth');
+  document.getElementById('connModeWifi').classList.toggle('active', mode === 'wifi');
+  document.getElementById('wifiConfig').classList.toggle('hidden', mode !== 'wifi');
+  const help = document.getElementById('printerHelp');
+  if (help) help.textContent = mode === 'wifi'
+    ? 'Server prints over the network (port 9100). Works on Safari/iPad kiosks.'
+    : 'Connect a Bluetooth ESC/POS receipt printer (58mm). Requires Chrome/Edge.';
+  const connectBtn = document.getElementById('connectPrinterBtn');
+  if (connectBtn) connectBtn.classList.toggle('hidden', mode === 'wifi');
+  updatePrinterUI();
+}
+
+async function loadSettings() {
+  let s;
+  try {
+    const res = await fetch('/api/settings', { cache: 'no-store' });
+    if (!res.ok) throw new Error('settings http ' + res.status);
+    s = await res.json();
+    if (window.PhotoboothOffline) PhotoboothOffline.refreshCacheFromServer();
+  } catch {
+    s = (window.PhotoboothOffline ? await PhotoboothOffline.getCachedSettings() : null) || {};
+    setSyncStatus('Offline — using cached settings');
+  }
+  try {
+    SETTINGS_CACHE = s;
+    document.getElementById('eventName').value = s.eventName || '';
+    document.getElementById('subtitle').value = s.subtitle || '';
+    document.getElementById('footer').value = s.footer || '';
+    document.getElementById('countdown').value = String(s.countdown || 3);
+    const idx = Math.max(0, borderFrameMap.indexOf(s.frame || 'none'));
+    document.getElementById('borderToggle').value = idx;
+    updateBorderMode(idx);
+    if (s.mode === 'strip' || s.mode === 'single' || s.mode === 'grid') setMode(s.mode);
+    document.getElementById('printerIp').value = s.printerIp || '';
+    document.getElementById('printerPort').value = s.printerPort || 9100;
+    document.getElementById('copies').value = String(s.copies || 1);
+    document.getElementById('autoPrint').value = String(!!s.autoPrint);
+    setPaperWidth(s.paperWidth || 576);
+    setConnectionMode(s.connectionMode || 'bluetooth');
+    TEMPLATE_DRAFT = Array.isArray(s.template) && s.template.length
+      ? JSON.parse(JSON.stringify(s.template))
+      : templateFromCurrentFields();
+    renderBlockList();
+    refreshLogoStatus();
+    applyBranding(s);
+  } catch (e) { console.error('Failed to apply settings', e); }
+}
+
+function applyBranding(s) {
+  const name = (s.eventName || 'Receipt Photobooth').trim();
+  document.getElementById('brandTitle').textContent = name;
+  // Idle hero: first word in script font, remaining word(s) on a second line in display serif.
+  const escape = (t) => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const parts = name.split(/\s+/);
+  const first = escape(parts[0]);
+  const rest = parts.slice(1, 3).map(escape).join(' ');
+  document.getElementById('idleBrand').innerHTML = rest
+    ? `<span class="font-script block text-[9rem] leading-[0.9] text-primary mb-4">${first}</span><span class="block">${rest}</span>`
+    : `<span class="font-script block text-[9rem] leading-[0.9] text-primary">${first}</span>`;
+  if (s.subtitle && s.subtitle.trim()) {
+    document.getElementById('idleSubtitle').textContent = s.subtitle.trim();
+  }
+}
+
+async function saveSettings() {
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true;
+  const toast = document.getElementById('saveToast');
+  try {
+    const frameVal = document.getElementById('borderToggle').value;
+    const body = {
+      eventName: document.getElementById('eventName').value.trim() || 'Receipt Photobooth',
+      subtitle: document.getElementById('subtitle').value.trim(),
+      footer: document.getElementById('footer').value.trim() || 'Thank you!',
+      countdown: Number(document.getElementById('countdown').value),
+      frame: borderFrameMap[frameVal] || 'none',
+      mode: STATE.captureMode,
+      connectionMode: SETTINGS_CACHE.connectionMode || 'bluetooth',
+      printerIp: document.getElementById('printerIp').value.trim(),
+      printerPort: Number(document.getElementById('printerPort').value) || 9100,
+      copies: Number(document.getElementById('copies').value) || 1,
+      autoPrint: document.getElementById('autoPrint').value === 'true',
+      paperWidth: SETTINGS_CACHE.paperWidth || 576,
+      template: TEMPLATE_DRAFT,
+    };
+    SETTINGS_CACHE = { ...SETTINGS_CACHE, ...body };
+    const res = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error('Save failed');
+    toast.textContent = 'Saved ✓';
+    toast.className = 'text-xs text-center mt-2 min-h-[16px] text-success';
+    applyBranding(body);
+    setTimeout(() => { toast.textContent = ''; }, 2200);
+  } catch (e) {
+    toast.textContent = 'Failed to save';
+    toast.className = 'text-xs text-center mt-2 min-h-[16px] text-error';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ════════════════════════════════════════════
+   GALLERY
+════════════════════════════════════════════ */
+async function loadGallery() {
+  const grid = document.getElementById('galleryGrid');
+  grid.innerHTML = '<div class="col-span-full text-center text-secondary py-16 text-sm">Loading…</div>';
+  try {
+    const res = await fetch('/api/photos');
+    const photos = await res.json();
+    document.getElementById('totalPhotos').textContent = photos.length;
+    renderGallery(photos);
+  } catch (e) {
+    grid.innerHTML = '<div class="col-span-full text-center text-error py-16 text-sm">Failed to load gallery</div>';
+  }
+}
+
+function renderGallery(photos) {
+  const grid = document.getElementById('galleryGrid');
+  if (!photos.length) {
+    grid.innerHTML = `
+      <div class="col-span-full text-center py-16">
+        <span class="material-symbols-outlined text-6xl text-muted opacity-50">photo_library</span>
+        <p class="text-secondary mt-3">No photos yet</p>
+        <button class="btn-primary mt-5 text-sm py-2.5 px-5" onclick="showScreen('viewfinder')">Take your first photo</button>
+      </div>`;
+    return;
+  }
+  grid.innerHTML = photos.map(p => {
+    const url = p.photoUrl || ('/uploads/' + p.filename);
+    return `
+      <div class="relative bg-cream-200 rounded-lg overflow-hidden group shadow-soft-sm" id="card-${p.id}">
+        <img loading="lazy" class="w-full aspect-square object-cover cursor-pointer hover:scale-[1.02] transition-transform duration-300"
+             src="${url}" alt=""
+             onclick="openLightbox('${url}', '${p.id}')">
+        ${p.isStrip ? '<span class="absolute top-2 left-2 bg-primary text-on-primary text-[10px] px-2 py-0.5 rounded-full font-medium">Strip ×' + (p.frameCount || 3) + '</span>' : ''}
+        ${p.isGrid ? '<span class="absolute top-2 left-2 bg-primary text-on-primary text-[10px] px-2 py-0.5 rounded-full font-medium">Grid 2×2</span>' : ''}
+        <button class="absolute top-2 right-2 w-7 h-7 bg-ink/70 backdrop-blur-sm text-cream-50 rounded-full flex items-center justify-center hover:bg-error active:scale-90 transition-all"
+                onclick="deletePhoto('${p.id}', event)" aria-label="Delete">
+          <span class="material-symbols-outlined text-base">close</span>
+        </button>
+        <button class="absolute bottom-2 right-2 w-8 h-8 bg-primary/85 backdrop-blur-sm text-on-primary rounded-full flex items-center justify-center hover:bg-primary active:scale-90 transition-all shadow-soft-sm"
+                onclick="reprintPhoto('${p.id}', event)" aria-label="Reprint">
+          <span class="material-symbols-outlined text-base">print</span>
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+async function reprintPhoto(id, e) {
+  if (e) e.stopPropagation();
+  const card = document.getElementById('card-' + id);
+  const btn = card?.querySelector('button[aria-label="Reprint"]');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/api/print', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, copies: 1 }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    if (data.mode === 'bluetooth' && data.escpos) {
+      if (!PRINTER.connected) await bluetoothConnect();
+      await bluetoothSendBytes(base64ToBytes(data.escpos));
+    }
+    if (btn) btn.innerHTML = '<span class="material-symbols-outlined text-base">check</span>';
+    setTimeout(() => { if (btn) btn.innerHTML = '<span class="material-symbols-outlined text-base">print</span>'; }, 1800);
+  } catch (err) {
+    alert('Reprint failed: ' + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+let currentLightboxId = null;
+
+async function deletePhoto(id, e) {
+  if (e) e.stopPropagation();
+  if (!confirm('Delete this photo?')) return;
+  try {
+    const res = await fetch(`/api/photos/${id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Delete failed');
+    document.getElementById('card-' + id)?.remove();
+    if (currentLightboxId === id) closeLightbox();
+    const remaining = document.querySelectorAll('#galleryGrid > div[id^="card-"]').length;
+    document.getElementById('totalPhotos').textContent = remaining;
+    if (!remaining) renderGallery([]);
+  } catch (e) { alert('Failed to delete'); }
+}
+
+/* ════════════════════════════════════════════
+   LIGHTBOX
+════════════════════════════════════════════ */
+function openLightbox(src, id) {
+  currentLightboxId = id || null;
+  document.getElementById('lightboxImg').src = src;
+  const lb = document.getElementById('lightbox');
+  lb.classList.remove('hidden');
+  lb.classList.add('flex');
+}
+
+function closeLightbox(e) {
+  if (e && e.target && e.target.tagName === 'IMG') return;
+  const lb = document.getElementById('lightbox');
+  lb.classList.add('hidden');
+  lb.classList.remove('flex');
+  document.getElementById('lightboxImg').src = '';
+  currentLightboxId = null;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeLightbox(); closeQrModal(); }
+});
+
+/* ════════════════════════════════════════════
+   INIT
+════════════════════════════════════════════ */
+loadSettings();
+loadGallery();
+updatePrinterUI();
+updateStatusStrip();
+updateQueueIndicator();
+syncNow();
+renderPinStatus();
+</script>
+</body>
+</html>
