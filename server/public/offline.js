@@ -68,7 +68,7 @@
   // uploaded to the server — only what's sent to the printer.
   const MAX_PRINT_HEIGHT = 400;
 
-  async function ditherToBitmapBytes(blob, paperWidth) {
+  async function ditherToBitmapBytes(blob, paperWidth, threshold = 125) {
     const img = await loadImage(blob);
     const srcW = img.width || img.naturalWidth;
     const srcH = img.height || img.naturalHeight;
@@ -107,9 +107,10 @@
       gray[i] = boosted < 0 ? 0 : boosted > 255 ? 255 : boosted;
     }
 
-    // Floyd-Steinberg threshold back to 125 (near neutral 128). Preserves
-    // detail; iteration lesson learned — super-low thresholds mush the image.
-    const THRESHOLD = 125;
+    // Floyd-Steinberg threshold. Lower = lighter (fewer pixels fall to black).
+    // Passed in per-call: 125 = BLE baseline; USB uses lower (~105) to compensate
+    // for the printer burning darker over OTG. Below ~100 crushes midtones.
+    const THRESHOLD = threshold;
     const w = targetW, h = targetH;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
@@ -163,9 +164,9 @@
     return E.feed(lines);
   }
 
-  async function renderLogo(logoBlob, paperWidth) {
+  async function renderLogo(logoBlob, paperWidth, threshold) {
     if (!logoBlob) return new Uint8Array(0);
-    const bytes = await ditherToBitmapBytes(logoBlob, paperWidth);
+    const bytes = await ditherToBitmapBytes(logoBlob, paperWidth, threshold);
     return concat(E.align(1), bytes, E.feed(1));
   }
 
@@ -188,7 +189,7 @@
         case 'text':      parts.push(renderText(b)); break;
         case 'separator': parts.push(renderSeparator(b, paperWidth)); break;
         case 'feed':      parts.push(renderFeed(b)); break;
-        case 'logo':      parts.push(await renderLogo(ctx.logoBlob, paperWidth)); break;
+        case 'logo':      parts.push(await renderLogo(ctx.logoBlob, paperWidth, ctx.threshold)); break;
         case 'photo':     if (ctx.photoBytes) parts.push(concat(E.align(1), ctx.photoBytes)); break;
       }
     }
@@ -264,11 +265,14 @@
 
   async function buildReceipt(photoBlob, settings, logoBlob) {
     const paperWidth = normalizePaperWidth(settings.paperWidth);
-    const photoBytes = await ditherToBitmapBytes(photoBlob, paperWidth);
+    // USB prints darker on this printer (firmware heat accumulation) — use a
+    // lower threshold to pre-lighten the bitmap. BLE/WiFi stay at the baseline.
+    const threshold = settings.connectionMode === 'usb' ? 105 : 125;
+    const photoBytes = await ditherToBitmapBytes(photoBlob, paperWidth, threshold);
     const blocks = (Array.isArray(settings.template) && settings.template.length)
       ? settings.template
       : defaultTemplate(settings);
-    return renderTemplate(blocks, { photoBytes, logoBlob }, paperWidth);
+    return renderTemplate(blocks, { photoBytes, logoBlob, threshold }, paperWidth);
   }
 
   /* ─────────── IndexedDB cache ─────────── */

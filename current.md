@@ -79,6 +79,32 @@ Server audit identified ~10 issues. Two highest-priority ones fixed this session
 - `server/.admin_token` — gitignored; contains the shared secret for `/api/*`.
 - Any Expo access tokens — used only in-session via `EXPO_TOKEN` env var; nothing was written to disk by me.
 
+## 2026-10-26 — Pinned: Bluetooth as the chosen print path (PSD-200I)
+
+**Decision:** Use **Bluetooth**, not USB-OTG, for the PSD-200I.
+
+**Why:**
+- USB-OTG prints are consistently too dark on this printer vs the same bytes over BLE.
+- Confirmed as a printer firmware / hardware behavior, not an app bug — **Ambooth has the same darkness problem** on this printer over OTG. Not fixable in our software.
+- The BLE horizontal seam on photo prints is still present but **tolerable now** — doesn't bother the user the way it used to.
+
+**Settings pinned (do not change):**
+- Connection mode: `bluetooth`
+- Admin PWA dither threshold: `125` (in `server/public/offline.js::buildReceipt`)
+- Pre-dither filter: `blur(0.6px) brightness(1.2) contrast(0.85)` + linear boost `× 1.15 + 10` (unchanged)
+
+**Dormant USB code paths preserved for when the RP30 arrives:**
+- `server/lib/usb-printer.js` — chunked USB sends (512-byte chunks + 20 ms gaps). Only runs when `connectionMode === 'usb'`.
+- `src/lib/usb-printer.ts` — same chunking on the RN client USB path.
+- `server/public/offline.js::buildReceipt` — mode-aware dither threshold (`105` for USB, `125` for BLE). Branch only triggered when `connectionMode === 'usb'`.
+
+**When testing the RP30 (expected: USB works cleanly thanks to larger buffer):**
+- If USB prints at the right density, flip the USB threshold back to `125` in `offline.js::buildReceipt` — one line.
+- If USB chunking adds visible lag at 200 mm/s, drop the delay to 10 ms or remove it.
+- RP30 may support `ESC 7` density commands even though PSD-200I ignores them — worth retrying.
+
+---
+
 ## Design direction for the UI pass (receipt-analog)
 
 The redesigned idle screen is the first application of this concept. Principles for the remaining four screens (viewfinder, printing, gallery, settings):
