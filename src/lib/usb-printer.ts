@@ -8,12 +8,14 @@ import { Buffer } from 'buffer';
 
 export type UsbDevice = IUSBPrinter;
 
-// ESC/POS density prefix for USB prints only. USB sends all bytes in one
-// bulkTransfer, so the thermal head accumulates heat and prints darker than
-// our chunked BLE path. Lowering the heating time (n2) compensates.
-// Format: ESC 7 n1 n2 n3  →  max dots / heating time / heating interval.
-// Lower n2 = lighter. Tune 40–80 range if the print is still off.
-const USB_DENSITY_PREFIX = new Uint8Array([0x1b, 0x37, 7, 60, 2]);
+// Chunk + delay on USB sends to match BLE's cadence. Without gaps the thermal
+// head accumulates heat and prints darker than the (chunked) BLE path. The
+// printer we tested ignores ESC/POS density commands, so throttling the data
+// rate is the only knob that works. Lighter prints = larger delay / smaller chunks.
+const USB_CHUNK_SIZE = 512;
+const USB_CHUNK_DELAY_MS = 20;
+
+const delay = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 let initialized = false;
 let connected: { vendorId: number; productId: number } | null = null;
@@ -51,9 +53,12 @@ export async function disconnectUsb(): Promise<void> {
 
 export async function printUsbBytes(bytes: Uint8Array): Promise<void> {
   if (!connected) throw new Error('USB printer not connected');
-  const combined = new Uint8Array(USB_DENSITY_PREFIX.length + bytes.length);
-  combined.set(USB_DENSITY_PREFIX, 0);
-  combined.set(bytes, USB_DENSITY_PREFIX.length);
-  const base64 = Buffer.from(combined).toString('base64');
-  await USBPrinter.printRawData(base64);
+  for (let offset = 0; offset < bytes.length; offset += USB_CHUNK_SIZE) {
+    const chunk = bytes.slice(offset, offset + USB_CHUNK_SIZE);
+    const b64 = Buffer.from(chunk).toString('base64');
+    await USBPrinter.printRawData(b64);
+    if (offset + USB_CHUNK_SIZE < bytes.length) {
+      await delay(USB_CHUNK_DELAY_MS);
+    }
+  }
 }

@@ -13,6 +13,14 @@ function getUsb() {
 
 function hex(n, pad = 4) { return '0x' + n.toString(16).padStart(pad, '0'); }
 
+// Chunk + delay on USB sends to match the BLE path's cadence. Without gaps,
+// the thermal head accumulates heat and prints darker. The tested printer
+// ignores ESC/POS density commands, so throttling data rate is the only lever.
+// Lighter prints = larger delay / smaller chunks.
+const USB_CHUNK_SIZE = 512;
+const USB_CHUNK_DELAY_MS = 20;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
 function listPrinters() {
   const u = getUsb();
   const devs = u.getDeviceList();
@@ -75,10 +83,17 @@ async function sendUsb(vendorId, productId, bytes, { timeout = 15000 } = {}) {
     const outEp = iface.endpoints.find(e => e.direction === 'out');
     if (!outEp) throw new Error('USB device has no OUT endpoint');
 
-    await new Promise((resolve, reject) => {
-      outEp.timeout = timeout;
-      outEp.transfer(Buffer.from(bytes), (err) => err ? reject(err) : resolve());
-    });
+    outEp.timeout = timeout;
+    const buf = Buffer.from(bytes);
+    for (let offset = 0; offset < buf.length; offset += USB_CHUNK_SIZE) {
+      const chunk = buf.slice(offset, offset + USB_CHUNK_SIZE);
+      await new Promise((resolve, reject) => {
+        outEp.transfer(chunk, (err) => err ? reject(err) : resolve());
+      });
+      if (offset + USB_CHUNK_SIZE < buf.length) {
+        await sleep(USB_CHUNK_DELAY_MS);
+      }
+    }
   } finally {
     if (claimed) {
       try { await new Promise(r => claimed.release(true, r)); } catch {}
