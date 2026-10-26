@@ -8,9 +8,10 @@ const { getSettings } = require('../lib/settings');
 const { processImage, processStrip, processGrid, createCompositeStrip, createCompositeGrid } = require('../lib/dither');
 
 const router = express.Router();
-const upload = multer({ dest: 'uploads/', limits: { fileSize: 20 * 1024 * 1024 } });
+const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
+const upload = multer({ dest: UPLOADS_DIR, limits: { fileSize: 20 * 1024 * 1024 } });
 
-const INDEX_PATH = path.join(__dirname, '..', 'uploads', 'index.json');
+const INDEX_PATH = path.join(UPLOADS_DIR, 'index.json');
 
 function readIndex() {
   try { return JSON.parse(fs.readFileSync(INDEX_PATH, 'utf8')); }
@@ -18,7 +19,31 @@ function readIndex() {
 }
 
 function writeIndex(entries) {
-  fs.writeFileSync(INDEX_PATH, JSON.stringify(entries, null, 2));
+  const tmp = INDEX_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(entries, null, 2));
+  fs.renameSync(tmp, INDEX_PATH);
+}
+
+let indexLock = Promise.resolve();
+function withIndexLock(fn) {
+  const run = () => Promise.resolve().then(fn);
+  const next = indexLock.then(run, run);
+  indexLock = next.catch(() => {});
+  return next;
+}
+
+// Validate a filename from index.json before touching the filesystem.
+// Returns the safe absolute path, or throws if the name looks tampered.
+const SAFE_FILENAME = /^[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$/i;
+function safeUploadsPath(filename) {
+  if (typeof filename !== 'string' || !SAFE_FILENAME.test(filename)) {
+    throw new Error('Invalid filename');
+  }
+  const resolved = path.join(UPLOADS_DIR, filename);
+  if (!resolved.startsWith(UPLOADS_DIR + path.sep) && resolved !== UPLOADS_DIR) {
+    throw new Error('Filename escapes uploads dir');
+  }
+  return resolved;
 }
 
 function getBaseUrl(req) {
@@ -43,9 +68,11 @@ router.post('/upload', upload.single('photo'), async (req, res) => {
     fs.renameSync(req.file.path, destPath);
 
     const id = String(timestamp);
-    const index = readIndex();
-    index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg' });
-    writeIndex(index);
+    await withIndexLock(() => {
+      const index = readIndex();
+      index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg' });
+      writeIndex(index);
+    });
 
     const photoUrl = `/uploads/${filename}`;
     const qr = await makeQR(`${getBaseUrl(req)}${photoUrl}`);
@@ -88,16 +115,18 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
 
     // Single gallery entry for the strip; track frames for cleanup
     const stripId = `${timestamp}_strip`;
-    const index = readIndex();
-    index.push({
-      id: stripId,
-      filename: stripFilename,
-      timestamp,
-      isStrip: true,
-      frameCount: req.files.length,
-      frameFilenames,
+    await withIndexLock(() => {
+      const index = readIndex();
+      index.push({
+        id: stripId,
+        filename: stripFilename,
+        timestamp,
+        isStrip: true,
+        frameCount: req.files.length,
+        frameFilenames,
+      });
+      writeIndex(index);
     });
-    writeIndex(index);
 
     const stripUrl = `/uploads/${stripFilename}`;
     const qr = await makeQR(`${getBaseUrl(req)}${stripUrl}`);
@@ -143,16 +172,18 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
     }
 
     const gridId = `${timestamp}_grid`;
-    const index = readIndex();
-    index.push({
-      id: gridId,
-      filename: gridFilename,
-      timestamp,
-      isGrid: true,
-      frameCount: 4,
-      frameFilenames,
+    await withIndexLock(() => {
+      const index = readIndex();
+      index.push({
+        id: gridId,
+        filename: gridFilename,
+        timestamp,
+        isGrid: true,
+        frameCount: 4,
+        frameFilenames,
+      });
+      writeIndex(index);
     });
-    writeIndex(index);
 
     const gridUrl = `/uploads/${gridFilename}`;
     const qr = await makeQR(`${getBaseUrl(req)}${gridUrl}`);
@@ -179,24 +210,35 @@ router.get('/:id', (req, res) => {
   const index = readIndex();
   const entry = index.find(e => e.id === req.params.id);
   if (!entry) return res.status(404).json({ error: 'Not found' });
+  try {
+    safeUploadsPath(entry.filename);
+  } catch {
+    return res.status(500).json({ error: 'Entry has invalid filename' });
+  }
   res.json({ ...entry, photoUrl: `/uploads/${entry.filename}` });
 });
 
-router.delete('/:id', (req, res) => {
-  const index = readIndex();
-  const i = index.findIndex(e => e.id === req.params.id);
-  if (i === -1) return res.status(404).json({ error: 'Not found' });
-  const [entry] = index.splice(i, 1);
-  writeIndex(index);
-  // Delete the main file
-  try { fs.unlinkSync(path.join(__dirname, '..', 'uploads', entry.filename)); } catch {}
-  // Cascade delete frame files for strips
-  if (entry.frameFilenames && Array.isArray(entry.frameFilenames)) {
-    for (const fn of entry.frameFilenames) {
-      try { fs.unlinkSync(path.join(__dirname, '..', 'uploads', fn)); } catch {}
+router.delete('/:id', async (req, res) => {
+  try {
+    const entry = await withIndexLock(() => {
+      const index = readIndex();
+      const i = index.findIndex(e => e.id === req.params.id);
+      if (i === -1) return null;
+      const [removed] = index.splice(i, 1);
+      writeIndex(index);
+      return removed;
+    });
+    if (!entry) return res.status(404).json({ error: 'Not found' });
+    try { fs.unlinkSync(safeUploadsPath(entry.filename)); } catch {}
+    if (entry.frameFilenames && Array.isArray(entry.frameFilenames)) {
+      for (const fn of entry.frameFilenames) {
+        try { fs.unlinkSync(safeUploadsPath(fn)); } catch {}
+      }
     }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  res.json({ success: true });
 });
 
 module.exports = router;

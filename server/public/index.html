@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"/>
 <meta name="theme-color" content="#3d2817"/>
-<title>Receipt Photobooth</title>
+<title>Click and Keep</title>
 <link rel="manifest" href="/manifest.json"/>
 <meta name="theme-color" content="#3d2817"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -17,16 +17,15 @@
   // Token lives in localStorage; prompt on first visit; reset on 401.
   (function() {
     const KEY = 'rp_admin_token';
-    function ensureToken() {
-      let t = localStorage.getItem(KEY);
-      if (!t) {
-        t = (window.prompt('Enter admin token') || '').trim();
-        if (t) localStorage.setItem(KEY, t);
-      }
-      return t;
-    }
-    ensureToken();
     const origFetch = window.fetch.bind(window);
+    // Only prompt for an admin token if the server has auth enabled.
+    // Fire-and-forget: fetch wrapper below handles missing tokens via 401.
+    origFetch('/auth-status').then(r => r.ok ? r.json() : null).then(info => {
+      if (!info || !info.enabled) return;
+      if (localStorage.getItem(KEY)) return;
+      const t = (window.prompt('Enter admin token') || '').trim();
+      if (t) localStorage.setItem(KEY, t);
+    }).catch(() => {});
     window.fetch = function(input, init) {
       init = init || {};
       const url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -121,7 +120,7 @@
 <script src="https://cdn.tailwindcss.com?plugins=forms"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Great+Vibes&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Great+Vibes&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,700&display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
 <script>
 tailwind.config = {
@@ -194,6 +193,65 @@ tailwind.config = {
     max-width: 820px;
   }
 
+  /* ─── LAPTOP DEV FRAME ───
+     On viewports wider than a tablet (>820px), clamp body to tablet width and
+     paint the outside with a very non-app color so edits outside the tablet
+     frame are obvious. */
+  @media (min-width: 821px) {
+    html {
+      background-color: #000000 !important; /* black — clearly not the app */
+      background-image:
+        linear-gradient(45deg, rgba(255,255,255,0.02) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(255,255,255,0.02) 25%, transparent 25%);
+      background-size: 24px 24px;
+      background-position: 0 0, 12px 12px;
+    }
+    body {
+      max-width: 820px !important;
+      margin: 0 auto !important;
+      min-height: 100dvh;
+      background-color: #faf6f0;
+      background-image: radial-gradient(rgba(61, 40, 23, 0.025) 1px, transparent 1px);
+      background-size: 20px 20px;
+      box-shadow: 0 0 0 1px rgba(0,0,0,0.2), 0 30px 80px -20px rgba(0,0,0,0.6);
+      position: relative;
+      transform: translateZ(0); /* makes fixed children anchor to body (tablet frame) */
+    }
+    /* Floating label at the very top of the viewport (outside the frame) */
+    body::before {
+      content: 'TABLET VIEW · 820 px';
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.75);
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      z-index: 2000;
+      pointer-events: none;
+    }
+    /* Label on the side rails (indigo area) */
+    body::after {
+      content: '◂ NOT TABLET · dev margin ▸';
+      position: fixed;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255,255,255,0.4);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      z-index: 2000;
+      pointer-events: none;
+    }
+  }
+
   /* Viewport gates */
   .viewport-gate { display: none; }
   @media (max-width: 599px) {
@@ -217,14 +275,15 @@ tailwind.config = {
     letter-spacing: -0.02em;
   }
 
-  /* Great Vibes script — used for the brand first word on the idle screen */
+  /* Dancing Script — used for the brand first word on the idle screen.
+     (Class name kept as .font-script for continuity with existing markup.) */
   .font-script {
-    font-family: "Great Vibes", "Apple Chancery", cursive;
-    font-weight: 400;
+    font-family: "Dancing Script", "Great Vibes", "Apple Chancery", cursive;
+    font-weight: 700;
+    font-style: normal;
     letter-spacing: 0;
     line-height: 1;
-    /* Optical compensation for the long left-swash on capital J/F/T */
-    transform: translateX(0.1em);
+    transform: translateX(0);
   }
 
   .material-symbols-outlined {
@@ -360,7 +419,7 @@ tailwind.config = {
     <div class="w-9 h-9 rounded-full bg-primary flex items-center justify-center shrink-0">
       <span class="material-symbols-outlined text-on-primary text-lg icon-fill">photo_camera</span>
     </div>
-    <span class="font-display text-2xl text-primary truncate font-medium" id="brandTitle">Receipt Photobooth</span>
+    <span class="font-display text-2xl text-primary truncate font-medium" id="brandTitle">Click and Keep</span>
   </div>
   <div class="flex items-center gap-2 shrink-0">
     <span class="w-2 h-2 bg-success rounded-full blink-dot"></span>
@@ -375,72 +434,601 @@ tailwind.config = {
 <!-- ═══════════════════════════════════════════════ -->
 <!--                 SCREEN: IDLE                   -->
 <!-- ═══════════════════════════════════════════════ -->
-<div class="screen active min-h-screen flex flex-col items-center justify-center pt-28 pb-28 px-8" id="screen-idle">
-  <div class="w-full max-w-[560px] mx-auto flex flex-col items-center animate-fade-up">
+<div class="screen active min-h-screen flex flex-col items-center justify-center py-16 px-6" id="screen-idle">
+  <style>
+    #screen-idle.screen.active {
+      display: flex !important;
+    }
+    #screen-idle .receipt {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      margin-left: auto;
+      margin-right: auto;
+      padding: 36px 28px 48px;
+      background: #fdfaf2;
+      color: #171310;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 13px;
+      line-height: 1.55;
+      box-shadow:
+        0 1px 0 rgba(23,19,16,0.04),
+        0 20px 40px -24px rgba(23,19,16,0.25);
+    }
+    /* Perforated bottom edge */
+    #screen-idle .receipt::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: -10px;
+      height: 12px;
+      background:
+        radial-gradient(circle at 6px 0, #faf6f0 6px, transparent 6.5px) 0 0 / 12px 12px repeat-x;
+    }
+    /* Paper grain */
+    #screen-idle .receipt::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.08 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+      opacity: 0.6;
+      pointer-events: none;
+      mix-blend-mode: multiply;
+    }
+    #screen-idle .r-rule {
+      border: 0;
+      border-top: 1px dashed rgba(23,19,16,0.45);
+      margin: 14px 0;
+    }
+    #screen-idle .r-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+    }
+    #screen-idle .r-row .k { color: rgba(23,19,16,0.55); letter-spacing: 0.1em; text-transform: uppercase; font-size: 11px; }
+    #screen-idle .r-row .v { font-variant-numeric: tabular-nums; }
+    #screen-idle .r-brand {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.22em;
+      font-size: 18px;
+      margin: 0;
+      text-transform: uppercase;
+      max-width: 100%;
+    }
+    #screen-idle .r-brand .font-script {
+      max-width: 100%;
+      letter-spacing: 0;
+      padding-top: 0.08em;
+      padding-bottom: 0.08em;
+      text-transform: none; /* scripts read best in natural title case */
+    }
+    #screen-idle .r-sub {
+      text-align: center;
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.6);
+      margin-top: 6px;
+    }
+    #screen-idle .r-dot {
+      width: 7px; height: 7px; border-radius: 999px; display: inline-block;
+      background: #2a7a3a; margin-right: 8px; vertical-align: 1px;
+      box-shadow: 0 0 0 2px rgba(42,122,58,0.15);
+      animation: idle-pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes idle-pulse {
+      0%,100% { box-shadow: 0 0 0 2px rgba(42,122,58,0.15); }
+      50%     { box-shadow: 0 0 0 6px rgba(42,122,58,0); }
+    }
+    #screen-idle .r-cta {
+      display: block;
+      width: 100%;
+      margin-top: 22px;
+      padding: 18px 20px;
+      background: #171310;
+      color: #fdfaf2;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      border: 0;
+      cursor: pointer;
+      transition: transform 60ms ease, background 120ms ease;
+    }
+    #screen-idle .r-cta:hover { background: #000; }
+    #screen-idle .r-cta:active { transform: translateY(1px); }
+    #screen-idle .r-ghost {
+      display: block;
+      width: 100%;
+      margin-top: 14px;
+      padding: 10px;
+      background: transparent;
+      color: rgba(23,19,16,0.7);
+      border: 0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.25em;
+      text-transform: uppercase;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+    #screen-idle .r-stamp {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      transform: rotate(8deg);
+      border: 1.5px solid rgba(168,68,46,0.75);
+      color: rgba(168,68,46,0.9);
+      font-size: 9px;
+      letter-spacing: 0.2em;
+      padding: 4px 8px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      pointer-events: none;
+    }
+    #screen-idle .r-settings {
+      position: absolute;
+      bottom: 24px;
+      left: 24px;
+      width: 44px; height: 44px;
+      background: transparent;
+      border: 1px dashed rgba(23,19,16,0.35);
+      color: rgba(23,19,16,0.6);
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 18px;
+      cursor: pointer;
+      z-index: 40;
+    }
+    #screen-idle .r-settings:hover { color: #171310; border-color: #171310; }
+  </style>
 
-    <!-- Decorative ornament -->
-    <div class="flex items-center gap-4 mb-10 text-secondary">
-      <div class="h-px w-16 bg-outline-strong"></div>
-      <span class="font-mono text-xs uppercase tracking-[0.3em]">est. 2026</span>
-      <div class="h-px w-16 bg-outline-strong"></div>
+  <div class="receipt animate-fade-up">
+    <div class="r-stamp">NO. <span id="idleSessionNoStamp">00042</span></div>
+
+    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.5); text-transform:uppercase;">
+      ================================
+    </div>
+    <h1 class="r-brand" id="idleBrand">Click<br/>and Keep</h1>
+    <div class="r-sub" id="idleSubtitle">Est. 2026 · Vol. 01</div>
+    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.5); text-transform:uppercase; margin-top:4px;">
+      ================================
     </div>
 
-    <!-- Hero card -->
-    <div class="w-full text-center mb-12">
-      <span class="material-symbols-outlined icon-fill text-[80px] leading-none mb-6 block text-accent" style="font-variation-settings: 'FILL' 1, 'wght' 300, 'opsz' 48;">filter_vintage</span>
-      <h1 class="font-display text-7xl mb-6 leading-[0.95] font-medium text-ink" id="idleBrand">
-        Receipt<br/>Photobooth
-      </h1>
-      <p class="text-secondary text-xl max-w-[400px] mx-auto leading-relaxed" id="idleSubtitle">
-        Step in, smile, and take home a printed memory.
-      </p>
+    <div style="margin-top:18px;">
+      <div class="r-row"><span class="k">No.</span><span class="v" id="idleSessionNo">00042</span></div>
+      <div class="r-row"><span class="k">Date</span><span class="v" id="idleDate">—</span></div>
+      <div class="r-row"><span class="k">Time</span><span class="v" id="idleTime">—</span></div>
+      <div class="r-row"><span class="k">Status</span><span class="v"><span class="r-dot"></span>READY</span></div>
     </div>
 
-    <!-- CTA -->
-    <button class="btn-primary text-lg pulse-soft" onclick="goToViewfinder()" style="padding: 20px 56px;">
-      <span class="flex items-center justify-center gap-2.5">
-        Begin a Session
-        <span class="material-symbols-outlined text-xl">arrow_forward</span>
-      </span>
+    <hr class="r-rule"/>
+    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.55);">
+      — SESSION —
+    </div>
+    <hr class="r-rule"/>
+
+    <div class="r-row" style="margin-top:4px;"><span class="v" style="font-size:12px;">1 &nbsp;Photo Capture</span><span class="v" style="font-size:11px; color:rgba(23,19,16,0.55);">b&amp;w dither</span></div>
+    <div class="r-row"><span class="v" style="font-size:11px; color:rgba(23,19,16,0.55); padding-left:24px;">receipt print on demand</span></div>
+
+    <hr class="r-rule"/>
+    <div class="r-row"><span class="k" style="font-size:12px;">Total</span><span class="v" style="font-size:16px; font-weight:700;">∞ MEMORY</span></div>
+
+    <button class="r-cta" onclick="goToViewfinder()">
+      &gt;&gt; Press to Begin
     </button>
 
-    <button class="btn-ghost mt-3 text-base" onclick="showScreen('gallery'); loadGallery();">
-      View Gallery
+    <button class="r-ghost" onclick="requireGalleryAuth(() => { showScreen('gallery'); loadGallery(); })">
+      · view prior sessions ·
     </button>
   </div>
 
-  <!-- Settings tucked in corner -->
-  <button class="absolute bottom-8 left-8 w-14 h-14 bg-surface border border-outline rounded-full flex items-center justify-center text-secondary shadow-soft-sm active:scale-90 transition-transform z-40" onclick="enterSettings()" aria-label="Settings">
-    <span class="material-symbols-outlined text-2xl">tune</span>
-  </button>
+  <button class="r-settings" onclick="enterSettings()" aria-label="Settings">⚙</button>
+
+  <script>
+    (function() {
+      const dateEl = document.getElementById('idleDate');
+      const timeEl = document.getElementById('idleTime');
+      const noEl = document.getElementById('idleSessionNo');
+      const noStampEl = document.getElementById('idleSessionNoStamp');
+      const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+      const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+      function pad(n){ return String(n).padStart(2,'0'); }
+      function tick() {
+        const d = new Date();
+        if (dateEl) dateEl.textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())} ${MONTHS[d.getMonth()]}`;
+        if (timeEl) timeEl.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+      tick();
+      setInterval(tick, 1000);
+      // Session number: persist across reloads
+      const key = 'rp_session_no';
+      const n = parseInt(localStorage.getItem(key) || '42', 10);
+      const padded = String(n).padStart(5, '0');
+      if (noEl) noEl.textContent = padded;
+      if (noStampEl) noStampEl.textContent = padded;
+    })();
+  </script>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
+<!--             SCREEN: MODE PICKER                -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen" id="screen-mode">
+  <style>
+    #screen-mode.screen.active { display: flex !important; }
+    #screen-mode {
+      flex-direction: column;
+      align-items: center;
+      padding: 56px 24px 32px;
+      gap: 24px;
+    }
+    #screen-mode .mode-wrap {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      flex: 1;
+    }
+    #screen-mode .mode-head {
+      text-align: center;
+    }
+    #screen-mode .mode-eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+    }
+    #screen-mode .mode-title {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(2rem, 5vw, 2.8rem);
+      font-weight: 500;
+      color: #171310;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+      margin-top: 10px;
+    }
+    #screen-mode .mode-pills {
+      display: flex;
+      gap: 8px;
+      padding: 6px;
+      background: rgba(23,19,16,0.06);
+      border-radius: 999px;
+    }
+    #screen-mode .mode-pill {
+      padding: 10px 22px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+      background: transparent;
+      border: 0;
+      cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+    #screen-mode .mode-pill.active {
+      background: #171310;
+      color: #fdfaf2;
+    }
+    #screen-mode .mode-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 760px) {
+      #screen-mode .mode-grid { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 460px) {
+      #screen-mode .mode-grid { grid-template-columns: 1fr; }
+    }
+    #screen-mode .mode-tile {
+      position: relative;
+      background: #fdfaf2;
+      border: 2px solid rgba(23,19,16,0.12);
+      border-radius: 14px;
+      padding: 18px 16px 16px;
+      font-family: 'JetBrains Mono', monospace;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #screen-mode .mode-tile:hover {
+      transform: translateY(-2px);
+      border-color: rgba(23,19,16,0.35);
+      box-shadow: 0 10px 24px -14px rgba(23,19,16,0.3);
+    }
+    #screen-mode .mode-tile.selected {
+      border-color: #171310;
+      box-shadow: 0 0 0 2px rgba(23,19,16,0.08), 0 14px 28px -14px rgba(23,19,16,0.35);
+    }
+    #screen-mode .mode-tile .mt-check {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #171310;
+      color: #fdfaf2;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+    }
+    #screen-mode .mode-tile.selected .mt-check { display: flex; }
+    #screen-mode .mode-tile .mt-preview {
+      background: #efe9db;
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      aspect-ratio: 1 / 1;
+    }
+    #screen-mode .mode-tile .mt-frame {
+      display: grid;
+      gap: 4px;
+      width: 100%;
+      height: 100%;
+    }
+    #screen-mode .mode-tile .mt-cell {
+      background: linear-gradient(135deg, #8a7a6c 0%, #5c4e42 60%, #2d241e 100%);
+      border-radius: 3px;
+      position: relative;
+      overflow: hidden;
+    }
+    #screen-mode .mode-tile .mt-cell::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -24%;
+      width: 60%;
+      height: 60%;
+      background: rgba(23,19,16,0.55);
+      border-radius: 999px 999px 0 0;
+      transform: translateX(-50%);
+    }
+    #screen-mode .mode-tile .mt-cell::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 18%;
+      width: 32%;
+      aspect-ratio: 1 / 1;
+      background: rgba(23,19,16,0.55);
+      border-radius: 999px;
+      transform: translateX(-50%);
+    }
+    #screen-mode .mode-tile .mt-solo { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+    #screen-mode .mode-tile .mt-strip { grid-template-rows: repeat(3, 1fr); max-width: 55%; margin: 0 auto; }
+    #screen-mode .mode-tile .mt-grid2x2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    #screen-mode .mode-tile .mt-label {
+      font-family: 'Fraunces', serif;
+      font-weight: 500;
+      font-size: 17px;
+      color: #171310;
+      letter-spacing: -0.01em;
+    }
+    #screen-mode .mode-tile .mt-meta {
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+    }
+    #screen-mode .mode-tile .mt-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(23,19,16,0.4);
+    }
+    #screen-mode .mode-actions {
+      width: 100%;
+      display: flex;
+      gap: 12px;
+      max-width: 480px;
+      margin-top: 8px;
+    }
+    #screen-mode .mode-back {
+      flex: 1;
+      padding: 18px 24px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #171310;
+      background: transparent;
+      border: 1.5px solid rgba(23,19,16,0.3);
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    #screen-mode .mode-back:hover { background: rgba(23,19,16,0.06); }
+    #screen-mode .mode-next {
+      flex: 1.4;
+      padding: 18px 24px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #fdfaf2;
+      background: #171310;
+      border: 0;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.08s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+    #screen-mode .mode-next:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    #screen-mode .mode-next:not(:disabled):active { transform: translateY(1px); }
+  </style>
+
+  <div class="mode-wrap">
+    <div class="mode-head">
+      <div class="mode-eyebrow">— SESSION TYPE —</div>
+      <div class="mode-title">Choose Your Layout</div>
+    </div>
+
+    <div class="mode-grid" id="modeGridWrap">
+      <button class="mode-tile" data-mode="single" data-cat="vertical" onclick="selectModeTile('single')">
+        <span class="mt-check">✓</span>
+        <div class="mt-preview">
+          <div class="mt-frame mt-solo">
+            <div class="mt-cell"></div>
+          </div>
+        </div>
+        <div class="mt-label">Solo</div>
+        <div class="mt-meta">
+          <span>1 photo</span>
+          <span class="mt-dot"></span>
+          <span>Classic</span>
+        </div>
+      </button>
+
+      <button class="mode-tile" data-mode="strip" data-cat="vertical" onclick="selectModeTile('strip')">
+        <span class="mt-check">✓</span>
+        <div class="mt-preview">
+          <div class="mt-frame mt-strip">
+            <div class="mt-cell"></div>
+            <div class="mt-cell"></div>
+            <div class="mt-cell"></div>
+          </div>
+        </div>
+        <div class="mt-label">Strip × 3</div>
+        <div class="mt-meta">
+          <span>3 photos</span>
+          <span class="mt-dot"></span>
+          <span>Vertical</span>
+        </div>
+      </button>
+
+      <button class="mode-tile" data-mode="grid" data-cat="grid" onclick="selectModeTile('grid')">
+        <span class="mt-check">✓</span>
+        <div class="mt-preview">
+          <div class="mt-frame mt-grid2x2">
+            <div class="mt-cell"></div>
+            <div class="mt-cell"></div>
+            <div class="mt-cell"></div>
+            <div class="mt-cell"></div>
+          </div>
+        </div>
+        <div class="mt-label">Grid 2×2</div>
+        <div class="mt-meta">
+          <span>4 photos</span>
+          <span class="mt-dot"></span>
+          <span>Square</span>
+        </div>
+      </button>
+    </div>
+
+    <div class="mode-actions">
+      <button class="mode-back" onclick="resetToIdle()">Back</button>
+      <button class="mode-next" id="modeNextBtn" onclick="confirmModePick()" disabled>
+        Next
+        <span style="font-size:14px;">→</span>
+      </button>
+    </div>
+  </div>
 </div>
 
 
 <!-- ═══════════════════════════════════════════════ -->
 <!--              SCREEN: VIEWFINDER                -->
 <!-- ═══════════════════════════════════════════════ -->
-<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-viewfinder">
-  <div class="mx-auto w-full max-w-[640px] flex justify-between items-center mb-2 px-1">
-    <button class="w-10 h-10 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
-      <span class="material-symbols-outlined text-xl">arrow_back</span>
-    </button>
-    <button class="px-3 h-10 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
-      <span class="material-symbols-outlined text-lg">home</span>
-      <span>Menu</span>
-    </button>
-  </div>
-  <main class="mx-auto my-4 w-full max-w-[640px] bg-surface px-7 py-7 flex flex-col items-center rounded-3xl shadow-soft animate-fade-up">
+<div class="screen min-h-screen" id="screen-viewfinder">
+  <style>
+    #screen-viewfinder.screen.active { display: flex !important; }
+    #screen-viewfinder {
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      gap: 16px;
+    }
+    #screen-viewfinder .vf-exit {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      z-index: 50;
+      width: 44px;
+      height: 44px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(23,19,16,0.85);
+      color: #fdfaf2;
+      border: 0;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.15s ease;
+    }
+    #screen-viewfinder .vf-exit:hover { background: #171310; }
+    #screen-viewfinder .vf-mode-chip {
+      position: fixed;
+      top: 24px;
+      right: 20px;
+      z-index: 50;
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: rgba(23,19,16,0.85);
+      color: #fdfaf2;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      backdrop-filter: blur(6px);
+    }
+    #screen-viewfinder .vf-stage {
+      width: 100%;
+      max-width: min(92vw, 820px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    #screen-viewfinder #modeToggleWrap { display: none; }
+    #screen-viewfinder #cameraQuickControls { display: none !important; }
+  </style>
 
-    <!-- Header -->
-    <div class="w-full flex justify-between items-center mb-5">
-      <div class="flex items-center gap-2.5">
-        <span class="w-2.5 h-2.5 bg-error rounded-full blink-dot"></span>
-        <span class="text-sm text-secondary uppercase tracking-wider">Live</span>
-      </div>
+  <button class="vf-exit" onclick="resetToIdle()" aria-label="Exit">
+    <span class="material-symbols-outlined text-[22px]">close</span>
+  </button>
+  <div class="vf-mode-chip" id="vfModeChip">LIVE</div>
+
+  <main class="vf-stage">
+
+    <!-- Hidden header kept for existing JS compatibility -->
+    <div class="hidden">
+      <span class="w-2.5 h-2.5 bg-error rounded-full blink-dot"></span>
+      <span class="text-sm text-secondary uppercase tracking-wider">Live</span>
       <span class="font-mono text-sm text-muted" id="recTimer">00:00</span>
     </div>
 
-    <!-- Mode toggle -->
+    <!-- Mode toggle (hidden via CSS; choice is now made upstream) -->
     <div class="w-full p-1.5 bg-cream-200 rounded-full mb-6 flex" id="modeToggleWrap">
       <button class="mode-pill active" id="modeSingle" onclick="setMode('single')" style="padding: 14px 8px; font-size: 15px;">Single</button>
       <button class="mode-pill" id="modeStrip" onclick="setMode('strip')" style="padding: 14px 8px; font-size: 15px;">Strip × 3</button>
@@ -448,7 +1036,7 @@ tailwind.config = {
     </div>
 
     <!-- Viewfinder -->
-    <div class="relative w-full aspect-square bg-brown-900 overflow-hidden rounded-xl shadow-soft-sm" id="viewfinderContainer">
+    <div class="relative w-full aspect-square bg-brown-900 overflow-hidden rounded-xl shadow-soft-sm" id="viewfinderContainer" style="max-height: 76vh; aspect-ratio: 1 / 1;">
 
       <div class="absolute inset-0 flex items-center justify-center" id="cameraPlaceholder">
         <div class="text-center text-beige-400">
@@ -547,7 +1135,7 @@ tailwind.config = {
     <!-- Title -->
     <div class="text-center mb-7 px-4">
       <h1 class="font-display text-5xl text-ink mb-3 font-medium" id="printingTitle">Your photo is ready</h1>
-      <p class="text-secondary text-lg" id="printingSubtitle">Scan the code below to take it home digitally.</p>
+      <p class="text-secondary text-lg" id="printingSubtitle">Hit print, then tap Done for your digital copy.</p>
     </div>
 
     <!-- Progress -->
@@ -561,16 +1149,9 @@ tailwind.config = {
       </div>
     </div>
 
-    <!-- QR code -->
-    <div class="w-full max-w-[480px] hidden mb-7" id="printQrWrap">
-      <div class="bg-surface border border-outline rounded-2xl p-7 text-center shadow-soft-sm">
-        <p class="text-sm text-secondary uppercase tracking-[0.25em] mb-4">Digital Copy</p>
-        <div class="bg-white inline-block p-3 rounded-lg mb-4">
-          <img class="w-44 h-44 cursor-pointer" id="printQr" src="" alt="QR Code" onclick="openQrModal()"/>
-        </div>
-        <p class="text-base text-ink">📱 Scan with your phone</p>
-        <button class="text-sm text-accent underline mt-2 font-medium" onclick="openQrModal()">Tap to enlarge</button>
-      </div>
+    <!-- QR code (kept in DOM for existing data-flow; shown on screen-qr post-print) -->
+    <div class="hidden" id="printQrWrap">
+      <img id="printQr" src="" alt="QR Code"/>
     </div>
 
     <!-- PRINT RECEIPT button (primary action) -->
@@ -611,6 +1192,206 @@ tailwind.config = {
 
 
 <!-- ═══════════════════════════════════════════════ -->
+<!--                SCREEN: QR CODE                 -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen" id="screen-qr">
+  <style>
+    #screen-qr.screen.active { display: flex !important; }
+    #screen-qr {
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 24px;
+      gap: 28px;
+    }
+    #screen-qr .qr-wrap {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+    }
+    #screen-qr .qr-eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+      text-align: center;
+    }
+    #screen-qr .qr-title {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(1.8rem, 5vw, 2.4rem);
+      font-weight: 500;
+      color: #171310;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+      text-align: center;
+      margin-top: 6px;
+    }
+    #screen-qr .qr-subtitle {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      color: rgba(23,19,16,0.6);
+      text-align: center;
+      line-height: 1.55;
+      max-width: 320px;
+    }
+    #screen-qr .qr-card {
+      width: 100%;
+      position: relative;
+      background: #fdfaf2;
+      border-radius: 2px;
+      padding: 36px 28px 44px;
+      font-family: 'JetBrains Mono', monospace;
+      color: #171310;
+      box-shadow: 0 1px 0 rgba(23,19,16,0.04), 0 24px 48px -24px rgba(23,19,16,0.3);
+    }
+    #screen-qr .qr-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.07 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+      opacity: 0.5;
+      pointer-events: none;
+      mix-blend-mode: multiply;
+      border-radius: inherit;
+    }
+    #screen-qr .qr-card::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: -10px;
+      height: 12px;
+      background: radial-gradient(circle at 6px 0, #faf6f0 6px, transparent 6.5px) 0 0 / 12px 12px repeat-x;
+    }
+    #screen-qr .qr-rule {
+      border: 0;
+      border-top: 1px dashed rgba(23,19,16,0.4);
+      margin: 0 0 14px;
+    }
+    #screen-qr .qr-head {
+      text-align: center;
+      font-size: 10px;
+      letter-spacing: 0.3em;
+      color: rgba(23,19,16,0.55);
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+    #screen-qr .qr-image-wrap {
+      background: #ffffff;
+      border: 1px solid rgba(23,19,16,0.12);
+      padding: 18px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto 18px;
+      width: fit-content;
+    }
+    #screen-qr .qr-image {
+      width: 240px;
+      height: 240px;
+      display: block;
+    }
+    #screen-qr .qr-instruct {
+      text-align: center;
+      font-size: 12px;
+      letter-spacing: 0.1em;
+      color: rgba(23,19,16,0.7);
+      line-height: 1.6;
+    }
+    #screen-qr .qr-missing {
+      text-align: center;
+      font-size: 13px;
+      color: rgba(23,19,16,0.55);
+      padding: 48px 16px;
+    }
+    #screen-qr .qr-actions {
+      width: 100%;
+      display: flex;
+      gap: 12px;
+    }
+    #screen-qr .qr-btn {
+      flex: 1;
+      padding: 18px 20px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      cursor: pointer;
+      border: 0;
+      transition: background 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    #screen-qr .qr-btn-primary {
+      background: #171310;
+      color: #fdfaf2;
+    }
+    #screen-qr .qr-btn-primary:active { transform: translateY(1px); }
+    #screen-qr .qr-btn-secondary {
+      background: transparent;
+      color: #171310;
+      border: 1.5px solid rgba(23,19,16,0.3);
+    }
+    #screen-qr .qr-btn-secondary:hover { background: rgba(23,19,16,0.06); }
+    #screen-qr .qr-timer {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.5);
+      text-align: center;
+    }
+    #screen-qr .qr-timer strong {
+      color: #171310;
+      font-weight: 700;
+    }
+  </style>
+
+  <div class="qr-wrap">
+    <div>
+      <div class="qr-eyebrow">— TAKE IT HOME —</div>
+      <div class="qr-title">Your digital copy</div>
+    </div>
+
+    <div class="qr-card">
+      <div class="qr-head">· SCAN BELOW ·</div>
+      <hr class="qr-rule"/>
+      <div class="qr-image-wrap" id="qrScreenImageWrap">
+        <img class="qr-image" id="qrScreenImg" src="" alt="QR code"/>
+      </div>
+      <div class="qr-missing hidden" id="qrScreenMissing">
+        No digital copy available for this session.
+      </div>
+      <div class="qr-instruct">
+        Point your phone's camera at the code<br/>to save your photo.
+      </div>
+    </div>
+
+    <div class="qr-actions">
+      <button class="qr-btn qr-btn-secondary" onclick="takeAnother()">
+        <span class="material-symbols-outlined text-lg">photo_camera</span>
+        Take Another
+      </button>
+      <button class="qr-btn qr-btn-primary" onclick="finishSession()">
+        <span class="material-symbols-outlined text-lg">check</span>
+        Done
+      </button>
+    </div>
+
+    <div class="qr-timer">
+      Returns home in <strong id="qrScreenTimer">20</strong>s
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
 <!--               SCREEN: GALLERY                  -->
 <!-- ═══════════════════════════════════════════════ -->
 <div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-gallery">
@@ -625,7 +1406,91 @@ tailwind.config = {
   </div>
   <main class="mt-4 w-full max-w-[720px] mx-auto animate-fade-up">
 
-    <div class="flex justify-between items-end mb-7 px-1">
+    <style>
+      #screen-gallery .gallery-tabs {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        margin: 0 -4px 20px;
+        padding: 12px 4px;
+        background: rgba(253,250,242,0.95);
+        backdrop-filter: blur(8px);
+      }
+      #screen-gallery .gallery-tabs-row {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+        padding: 4px;
+        background: rgba(23,19,16,0.05);
+        border-radius: 999px;
+      }
+      #screen-gallery .gallery-tabs-row::-webkit-scrollbar { display: none; }
+      #screen-gallery .gallery-tab {
+        flex: 1;
+        min-width: fit-content;
+        padding: 10px 18px;
+        border-radius: 999px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: rgba(23,19,16,0.6);
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 0.15s ease, color 0.15s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      #screen-gallery .gallery-tab:hover { color: #171310; }
+      #screen-gallery .gallery-tab.active {
+        background: #171310;
+        color: #fdfaf2;
+      }
+      #screen-gallery .gallery-tab .material-symbols-outlined { font-size: 16px; }
+      #screen-gallery .gallery-tab .tab-count {
+        font-size: 10px;
+        opacity: 0.7;
+        margin-left: 2px;
+      }
+      #screen-gallery .gallery-section {
+        scroll-margin-top: 110px;
+        margin-bottom: 36px;
+      }
+      #screen-gallery .gallery-section-head {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10px;
+        letter-spacing: 0.3em;
+        text-transform: uppercase;
+        color: rgba(23,19,16,0.5);
+        margin-bottom: 14px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      #screen-gallery .gallery-section-head::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: rgba(23,19,16,0.1);
+      }
+      #screen-gallery .gallery-section-empty {
+        text-align: center;
+        padding: 32px 16px;
+        color: rgba(23,19,16,0.4);
+        font-size: 13px;
+        font-family: 'JetBrains Mono', monospace;
+        background: rgba(23,19,16,0.03);
+        border-radius: 12px;
+      }
+    </style>
+
+    <div class="flex justify-between items-end mb-6 px-1">
       <div>
         <h2 class="font-display text-4xl text-ink font-medium">Gallery</h2>
         <p class="text-base text-secondary mt-1"><span id="totalPhotos">0</span> photos captured</p>
@@ -638,8 +1503,22 @@ tailwind.config = {
       </button>
     </div>
 
-    <div class="grid grid-cols-3 gap-4" id="galleryGrid">
-      <div class="col-span-full text-center text-secondary py-16 text-base">Loading…</div>
+    <div class="gallery-tabs">
+      <div class="gallery-tabs-row" id="galleryTabsRow">
+        <button class="gallery-tab active" data-target="gal-solo" onclick="scrollToGallerySection('gal-solo')">
+          <span class="material-symbols-outlined">photo</span>Solo<span class="tab-count" id="cntSolo">0</span>
+        </button>
+        <button class="gallery-tab" data-target="gal-strip" onclick="scrollToGallerySection('gal-strip')">
+          <span class="material-symbols-outlined">view_day</span>Strip<span class="tab-count" id="cntStrip">0</span>
+        </button>
+        <button class="gallery-tab" data-target="gal-grid" onclick="scrollToGallerySection('gal-grid')">
+          <span class="material-symbols-outlined">grid_view</span>Grid<span class="tab-count" id="cntGrid">0</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="galleryGrid">
+      <div class="text-center text-secondary py-16 text-base">Loading…</div>
     </div>
   </main>
 </div>
@@ -670,7 +1549,253 @@ tailwind.config = {
         </div>
       </div>
 
+      <style>
+        .settings-tabs {
+          position: sticky;
+          top: 0;
+          z-index: 20;
+          margin: 0 -32px 20px;
+          padding: 10px 32px 14px;
+          background: rgba(253,250,242,0.95);
+          backdrop-filter: blur(8px);
+          border-bottom: 1px solid rgba(23,19,16,0.08);
+        }
+        .settings-tabs-row {
+          display: flex;
+          gap: 6px;
+          overflow-x: auto;
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+          padding: 4px;
+          background: rgba(23,19,16,0.05);
+          border-radius: 999px;
+        }
+        .settings-tabs-row::-webkit-scrollbar { display: none; }
+        .settings-tab {
+          flex: 1;
+          min-width: fit-content;
+          padding: 10px 18px;
+          border-radius: 999px;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 11px;
+          letter-spacing: 0.18em;
+          text-transform: uppercase;
+          color: rgba(23,19,16,0.6);
+          background: transparent;
+          border: 0;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background 0.15s ease, color 0.15s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+        }
+        .settings-tab:hover { color: #171310; }
+        .settings-tab.active {
+          background: #171310;
+          color: #fdfaf2;
+        }
+        .settings-tab .material-symbols-outlined { font-size: 16px; }
+        .settings-section {
+          scroll-margin-top: 110px;
+        }
+        .settings-section-head {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 10px;
+          letter-spacing: 0.3em;
+          text-transform: uppercase;
+          color: rgba(23,19,16,0.5);
+          margin-bottom: 8px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .settings-section-head::after {
+          content: '';
+          flex: 1;
+          height: 1px;
+          background: rgba(23,19,16,0.1);
+        }
+        .theme-chip {
+          flex: 0 0 auto;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 12px 18px;
+          background: rgba(23,19,16,0.04);
+          border: 1.5px solid rgba(23,19,16,0.12);
+          border-radius: 999px;
+          color: #171310;
+          cursor: pointer;
+          transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 12px;
+          letter-spacing: 0.1em;
+          white-space: nowrap;
+        }
+        .theme-chip:hover { border-color: rgba(23,19,16,0.4); background: rgba(23,19,16,0.07); }
+        .theme-chip:active { transform: translateY(1px); }
+        .theme-chip.selected { background: #171310; color: #fdfaf2; border-color: #171310; }
+        .theme-chip-icon { font-size: 14px; }
+        .theme-chip-label { text-transform: uppercase; }
+
+        .stat-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 12px;
+          margin-bottom: 14px;
+        }
+        .stat-card {
+          background: #fdfaf2;
+          border: 1px solid rgba(23,19,16,0.12);
+          border-radius: 14px;
+          padding: 18px 16px;
+          position: relative;
+          overflow: hidden;
+        }
+        .stat-card-head {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 10px;
+          letter-spacing: 0.25em;
+          text-transform: uppercase;
+          color: rgba(23,19,16,0.55);
+          margin-bottom: 10px;
+        }
+        .stat-card-value {
+          font-family: 'Fraunces', serif;
+          font-weight: 500;
+          font-size: 36px;
+          color: #171310;
+          letter-spacing: -0.02em;
+          line-height: 1;
+        }
+        .stat-card-sub {
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 11px;
+          color: rgba(23,19,16,0.5);
+          margin-top: 6px;
+        }
+        .stat-wide {
+          grid-column: span 2;
+        }
+        .stat-mode-row {
+          display: flex;
+          justify-content: space-between;
+          padding: 8px 0;
+          border-bottom: 1px dashed rgba(23,19,16,0.1);
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 13px;
+          color: #171310;
+        }
+        .stat-mode-row:last-child { border-bottom: 0; }
+        .stat-mode-row .stat-mode-count { font-weight: 700; }
+        .stat-reset {
+          margin-top: 14px;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 11px;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: rgba(23,19,16,0.45);
+          background: transparent;
+          border: 0;
+          padding: 8px;
+          cursor: pointer;
+        }
+        .stat-reset:hover { color: #171310; }
+
+        .theme-editor-card {
+          background: #fdfaf2;
+          border: 1px solid rgba(23,19,16,0.12);
+          border-radius: 12px;
+          padding: 16px;
+        }
+        .theme-ed-icon {
+          width: 48px;
+          height: 40px;
+          text-align: center;
+          font-size: 18px;
+          background: rgba(23,19,16,0.05);
+          border: 1px solid rgba(23,19,16,0.12);
+          border-radius: 10px;
+          color: #171310;
+        }
+        .theme-ed-label {
+          font-family: 'Fraunces', serif;
+          font-size: 18px;
+          font-weight: 500;
+          color: #171310;
+          background: transparent;
+          border: 0;
+          border-bottom: 1.5px solid transparent;
+          padding: 6px 2px;
+          outline: none;
+          transition: border-color 0.15s ease;
+        }
+        .theme-ed-label:focus { border-bottom-color: #171310; }
+        .theme-ed-flabel {
+          display: block;
+          font-family: 'JetBrains Mono', monospace;
+          font-size: 10px;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: rgba(23,19,16,0.55);
+          margin: 10px 0 4px;
+        }
+        .theme-ed-input {
+          width: 100%;
+          background: rgba(23,19,16,0.04);
+          border: 1px solid rgba(23,19,16,0.12);
+          border-radius: 8px;
+          padding: 10px 12px;
+          font-size: 13px;
+          color: #171310;
+          font-family: inherit;
+          outline: none;
+          transition: border-color 0.15s ease, background 0.15s ease;
+        }
+        .theme-ed-input:focus {
+          border-color: #171310;
+          background: #ffffff;
+        }
+      </style>
+
+      <div class="settings-tabs">
+        <div class="settings-tabs-row" id="settingsTabsRow">
+          <button class="settings-tab active" data-target="sec-brand" onclick="scrollToSettingsSection('sec-brand')">
+            <span class="material-symbols-outlined">sell</span>Brand
+          </button>
+          <button class="settings-tab" data-target="sec-themes" onclick="scrollToSettingsSection('sec-themes')">
+            <span class="material-symbols-outlined">palette</span>Themes
+          </button>
+          <button class="settings-tab" data-target="sec-capture" onclick="scrollToSettingsSection('sec-capture')">
+            <span class="material-symbols-outlined">photo_camera</span>Capture
+          </button>
+          <button class="settings-tab" data-target="sec-printer" onclick="scrollToSettingsSection('sec-printer')">
+            <span class="material-symbols-outlined">print</span>Printer
+          </button>
+          <button class="settings-tab" data-target="sec-security" onclick="scrollToSettingsSection('sec-security')">
+            <span class="material-symbols-outlined">lock</span>Security
+          </button>
+          <button class="settings-tab" data-target="sec-stats" onclick="scrollToSettingsSection('sec-stats')">
+            <span class="material-symbols-outlined">bar_chart</span>Stats
+          </button>
+        </div>
+      </div>
+
       <div class="flex flex-col gap-6">
+
+        <section id="sec-brand" class="settings-section flex flex-col gap-6">
+          <div class="settings-section-head">Brand</div>
+
+          <div>
+            <label class="block text-sm uppercase tracking-wider text-secondary mb-2">Quick Themes</label>
+            <p class="text-xs text-secondary mb-3">One tap fills the fields below — tweak after if you like.</p>
+            <div class="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1" id="themePresetsRow"
+                 style="scrollbar-width: thin;">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
 
         <div>
           <label for="eventName" class="block text-sm uppercase tracking-wider text-secondary mb-2">Event Name</label>
@@ -686,6 +1811,19 @@ tailwind.config = {
           <label for="footer" class="block text-sm uppercase tracking-wider text-secondary mb-2">Receipt Footer</label>
           <input class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors" id="footer" placeholder="Thank you for visiting" type="text" autocomplete="off"/>
         </div>
+        </section>
+
+        <section id="sec-themes" class="settings-section flex flex-col gap-4">
+          <div class="settings-section-head">Themes</div>
+          <p class="text-xs text-secondary">Customise the quick themes shown in the Brand tab. Edits save automatically.</p>
+          <div id="themeEditorList" class="flex flex-col gap-4"></div>
+          <button type="button" class="btn-secondary text-xs mt-2" style="padding:10px 14px" onclick="resetThemesToDefaults()">
+            Reset all themes to defaults
+          </button>
+        </section>
+
+        <section id="sec-capture" class="settings-section flex flex-col gap-6">
+          <div class="settings-section-head">Capture</div>
 
         <div>
           <label for="countdown" class="block text-sm uppercase tracking-wider text-secondary mb-2">Countdown Duration</label>
@@ -707,9 +1845,13 @@ tailwind.config = {
             <span>None</span><span>Classic</span><span>Polaroid</span>
           </div>
         </div>
+        </section>
+
+        <section id="sec-printer" class="settings-section flex flex-col gap-6">
+          <div class="settings-section-head">Printer</div>
 
         <!-- Printer setup -->
-        <div class="border-t border-outline pt-6 mt-2">
+        <div>
           <div class="flex justify-between items-baseline mb-3">
             <label class="text-sm uppercase tracking-wider text-secondary">Thermal Printer</label>
             <span class="text-xs font-medium px-2 py-0.5 rounded-full" id="printerBadge">Not Connected</span>
@@ -717,7 +1859,8 @@ tailwind.config = {
 
           <div class="w-full p-1.5 bg-cream-200 rounded-full mb-3 flex">
             <button class="mode-pill" id="connModeBluetooth" type="button" onclick="setConnectionMode('bluetooth')" style="padding: 10px 8px; font-size: 13px;">Bluetooth</button>
-            <button class="mode-pill" id="connModeWifi" type="button" onclick="setConnectionMode('wifi')" style="padding: 10px 8px; font-size: 13px;">Wi-Fi / LAN</button>
+            <button class="mode-pill" id="connModeWifi" type="button" onclick="setConnectionMode('wifi')" style="padding: 10px 8px; font-size: 13px;">Wi-Fi</button>
+            <button class="mode-pill" id="connModeUsb" type="button" onclick="setConnectionMode('usb')" style="padding: 10px 8px; font-size: 13px;">USB</button>
           </div>
 
           <label class="block text-[11px] uppercase tracking-wider text-secondary mb-2">Paper Width</label>
@@ -731,6 +1874,13 @@ tailwind.config = {
           <div id="wifiConfig" class="hidden mb-3 grid grid-cols-3 gap-2">
             <input class="col-span-2 bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface" id="printerIp" placeholder="192.168.1.50" type="text" autocomplete="off"/>
             <input class="bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface" id="printerPort" placeholder="9100" type="number"/>
+          </div>
+
+          <div id="usbConfig" class="hidden mb-3 flex gap-2">
+            <select id="usbDeviceSelect" onchange="onUsbDeviceChange(event)" class="flex-1 bg-cream-100 border border-outline rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-primary focus:bg-surface">
+              <option value="">— refresh to list USB printers —</option>
+            </select>
+            <button type="button" class="btn-secondary text-xs px-3" onclick="refreshUsbDevices()">Refresh</button>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -809,18 +1959,60 @@ tailwind.config = {
             </div>
           </div>
         </div>
+        </section>
       </div>
 
-      <div class="mt-6 pt-5 border-t border-outline flex items-center justify-between gap-3">
-        <div>
-          <div class="text-sm uppercase tracking-wider text-secondary">Operator PIN</div>
-          <div class="text-xs text-secondary mt-1" id="pinStatusBadge">PIN: OFF</div>
+      <section id="sec-security" class="settings-section mt-6">
+        <div class="settings-section-head">Security</div>
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <div class="text-sm uppercase tracking-wider text-secondary">Operator PIN</div>
+            <div class="text-xs text-secondary mt-1" id="pinStatusBadge">PIN: OFF</div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" class="btn-secondary text-xs" style="padding:10px 14px" id="pinSetBtn" onclick="onSetPin()">Set PIN</button>
+            <button type="button" class="btn-secondary text-xs text-error" style="padding:10px 14px;display:none" id="pinRemoveBtn" onclick="onRemovePin()">Remove</button>
+          </div>
         </div>
-        <div class="flex gap-2">
-          <button type="button" class="btn-secondary text-xs" style="padding:10px 14px" id="pinSetBtn" onclick="onSetPin()">Set PIN</button>
-          <button type="button" class="btn-secondary text-xs text-error" style="padding:10px 14px;display:none" id="pinRemoveBtn" onclick="onRemovePin()">Remove</button>
+      </section>
+
+      <section id="sec-stats" class="settings-section mt-6">
+        <div class="settings-section-head">Stats · <span id="statsDateLabel">—</span></div>
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-card-head">Sessions Today</div>
+            <div class="stat-card-value" id="statSessionsToday">0</div>
+            <div class="stat-card-sub">Captures started</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-head">Prints Today</div>
+            <div class="stat-card-value" id="statPrintsToday">0</div>
+            <div class="stat-card-sub">Receipts printed</div>
+          </div>
+          <div class="stat-card stat-wide">
+            <div class="stat-card-head">Layout Mix</div>
+            <div id="statModeBreakdown">
+              <div class="stat-mode-row"><span>Solo</span><span class="stat-mode-count" id="statModeSingle">0</span></div>
+              <div class="stat-mode-row"><span>Strip × 3</span><span class="stat-mode-count" id="statModeStrip">0</span></div>
+              <div class="stat-mode-row"><span>Grid 2×2</span><span class="stat-mode-count" id="statModeGrid">0</span></div>
+            </div>
+          </div>
+          <div class="stat-card stat-wide">
+            <div class="stat-card-head">Lifetime</div>
+            <div class="flex justify-between items-baseline mt-1">
+              <div>
+                <div class="stat-card-value" id="statLifetimeSessions">0</div>
+                <div class="stat-card-sub">All-time sessions</div>
+              </div>
+              <div style="text-align: right;">
+                <div class="stat-card-value" id="statLifetimePrints">0</div>
+                <div class="stat-card-sub">All-time prints</div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+        <button type="button" class="stat-reset" onclick="confirmResetStats()">Reset today's counters</button>
+      </section>
 
       <button class="btn-primary w-full mt-8 text-lg" id="saveBtn" onclick="saveSettings()" style="padding: 18px 24px;">
         Save Changes
@@ -869,6 +2061,24 @@ tailwind.config = {
   </div>
 </div>
 
+<div id="galleryAuthModal" class="fixed inset-0 z-[260] hidden items-center justify-center bg-ink/70 backdrop-blur-sm p-6" onclick="if(event.target===this) closeGalleryAuth()">
+  <div class="bg-surface rounded-3xl shadow-soft p-8 max-w-xs w-full text-center">
+    <span class="material-symbols-outlined text-4xl text-secondary">lock</span>
+    <h3 class="font-display text-2xl text-ink mt-2 mb-1">Gallery locked</h3>
+    <p class="text-xs text-secondary mb-5">Sign in to view prior sessions</p>
+    <input id="galleryAuthUser" type="text" autocomplete="username" placeholder="Username"
+           class="w-full text-base bg-cream-100 border border-outline rounded-xl px-4 py-3 mb-3 focus:outline-none focus:border-primary"/>
+    <input id="galleryAuthPass" type="password" autocomplete="current-password" placeholder="Password"
+           class="w-full text-base bg-cream-100 border border-outline rounded-xl px-4 py-3 mb-3 focus:outline-none focus:border-primary"
+           onkeydown="if(event.key==='Enter') submitGalleryAuth()"/>
+    <p class="text-xs min-h-[16px] mb-3 text-error" id="galleryAuthError"></p>
+    <div class="grid grid-cols-2 gap-2">
+      <button class="btn-secondary text-sm" style="padding:10px" onclick="closeGalleryAuth()">Cancel</button>
+      <button class="btn-primary text-sm" style="padding:10px" onclick="submitGalleryAuth()">Unlock</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══════ STATUS STRIP ═══════ -->
 <div id="statusStrip" class="fixed top-3 right-3 z-[250] bg-surface border border-outline shadow-soft rounded-full px-3 py-1.5 flex items-center gap-3 text-[11px]" onclick="syncNow()">
   <span class="flex items-center gap-1" id="stPrinter" title="Printer">
@@ -892,7 +2102,7 @@ tailwind.config = {
       <span class="material-symbols-outlined text-lg">photo_camera</span>
       Camera
     </button>
-    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" id="navGallery" onclick="showScreen('gallery'); loadGallery();">
+    <button class="px-5 py-3 rounded-full text-sm font-medium text-secondary hover:bg-cream-200 transition-colors flex items-center gap-2" id="navGallery" onclick="requireGalleryAuth(() => { showScreen('gallery'); loadGallery(); })">
       <span class="material-symbols-outlined text-lg">collections</span>
       Gallery
     </button>
@@ -1125,7 +2335,7 @@ async function onTestPrintTemplate() {
     const logoBlob = await PhotoboothOffline.getCachedLogo();
     const bytes = await PhotoboothOffline.buildReceipt(photoBlob, merged, logoBlob);
     const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
-    if (mode === 'wifi') {
+    if (mode === 'wifi' || mode === 'usb') {
       const r = await fetch('/api/print', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ escpos: PhotoboothOffline.bytesToBase64(bytes), copies: 1 }),
@@ -1149,7 +2359,7 @@ async function onTestPrint() {
   const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
   status.textContent = 'Printing test page…';
   status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
-  if (mode === 'wifi') {
+  if (mode === 'wifi' || mode === 'usb') {
     try {
       const escpos = btoa(String.fromCharCode.apply(null, buildTestPayload('PRINTER OK')));
       const r = await fetch('/api/print', {
@@ -1198,10 +2408,10 @@ async function printReceipt() {
   const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
   const copies = Math.max(1, Number(SETTINGS_CACHE.copies) || 1);
 
-  if (mode === 'wifi') {
+  if (mode === 'wifi' || mode === 'usb') {
     btn.disabled = true;
     content.innerHTML = '<span class="material-symbols-outlined text-xl animate-spin">progress_activity</span> Printing…';
-    status.textContent = `Sending to ${SETTINGS_CACHE.printerIp || 'printer'}…`;
+    status.textContent = mode === 'usb' ? 'Sending to USB printer…' : `Sending to ${SETTINGS_CACHE.printerIp || 'printer'}…`;
     status.className = 'text-xs text-secondary text-center min-h-[16px] mb-4';
     try {
       const body = STATE.lastPhotoId
@@ -1216,6 +2426,7 @@ async function printReceipt() {
       content.innerHTML = '<span class="material-symbols-outlined text-xl">check_circle</span> Printed ✓';
       status.textContent = `Printed ${copies} cop${copies === 1 ? 'y' : 'ies'} successfully.`;
       status.className = 'text-xs text-success text-center min-h-[16px] mb-4';
+      recordPrint();
       setTimeout(() => {
         content.innerHTML = '<span class="material-symbols-outlined text-xl">print</span> Print Again';
         btn.disabled = false;
@@ -1302,7 +2513,7 @@ async function showScreen(name) {
   window.scrollTo(0, 0);
 
   const nav = document.getElementById('bottomNav');
-  if (name === 'idle') {
+  if (name === 'idle' || name === 'mode' || name === 'qr') {
     nav.classList.add('hidden');
   } else {
     nav.classList.remove('hidden');
@@ -1323,8 +2534,8 @@ async function showScreen(name) {
   }
 
   const statusMap = {
-    idle: 'Ready', viewfinder: 'Live',
-    printing: 'Processing', gallery: 'Browsing', settings: 'Config',
+    idle: 'Ready', mode: 'Choosing', viewfinder: 'Live',
+    printing: 'Processing', qr: 'Share', gallery: 'Browsing', settings: 'Config',
   };
   document.getElementById('statusText').textContent = statusMap[name] || 'Active';
 
@@ -1336,9 +2547,54 @@ async function showScreen(name) {
     disarmIdleTimeout();
     if (name !== 'idle' && name !== 'printing') armIdleTimeout();
   }
+
+  if (name === 'settings') {
+    showSettingsSection('sec-brand');
+    renderThemePresets();
+    renderThemeEditor();
+    renderStatsDashboard();
+  }
+  if (name === 'gallery') {
+    setActiveGalleryTab('gal-solo');
+  }
 }
 
-function goToViewfinder() { showScreen('viewfinder'); }
+function goToViewfinder() {
+  // Clear any prior tile selection so user explicitly picks each session
+  document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => t.classList.remove('selected'));
+  const nextBtn = document.getElementById('modeNextBtn');
+  if (nextBtn) nextBtn.disabled = true;
+  STATE.pendingMode = null;
+  showScreen('mode');
+}
+
+function pickMode(mode) {
+  setMode(mode);
+  showScreen('viewfinder');
+}
+
+function selectModeTile(mode) {
+  STATE.pendingMode = mode;
+  document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => {
+    t.classList.toggle('selected', t.dataset.mode === mode);
+  });
+  const nextBtn = document.getElementById('modeNextBtn');
+  if (nextBtn) nextBtn.disabled = false;
+}
+
+function confirmModePick() {
+  if (!STATE.pendingMode) return;
+  pickMode(STATE.pendingMode);
+}
+
+function filterModeTiles(cat) {
+  document.querySelectorAll('#screen-mode .mode-pill').forEach(p => {
+    p.classList.toggle('active', p.textContent.trim().toLowerCase() === cat || (cat === 'all' && p.textContent.trim().toLowerCase() === 'all'));
+  });
+  document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => {
+    t.style.display = (cat === 'all' || t.dataset.cat === cat) ? '' : 'none';
+  });
+}
 
 function resetToIdle() {
   stopCamera();
@@ -1350,6 +2606,223 @@ function resetToIdle() {
 
 function exitSettings() {
   showScreen('idle');
+}
+
+function scrollToSettingsSection(id) {
+  // Kept name for existing onclick handlers; now shows the section exclusively.
+  showSettingsSection(id);
+}
+
+function showSettingsSection(id) {
+  setActiveSettingsTab(id);
+  document.querySelectorAll('#screen-settings .settings-section').forEach(s => {
+    s.style.display = s.id === id ? '' : 'none';
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function setActiveSettingsTab(id) {
+  document.querySelectorAll('.settings-tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.target === id);
+  });
+}
+
+/* ── Event theme presets ──────────────────── */
+const DEFAULT_THEME_PRESETS = [
+  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Click and Keep',    subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0 },
+  { id: 'wedding',    label: 'Wedding',    icon: '♥', eventName: 'Mr. & Mrs.',         subtitle: 'Forever · Est. 2026',    footer: 'Love is in the air — and on this receipt', border: 1 },
+  { id: 'birthday',   label: 'Birthday',   icon: '✺', eventName: 'Happy Birthday',     subtitle: 'One year wiser',          footer: 'Make a wish — then blow it out', border: 0 },
+  { id: 'babyshower', label: 'Baby Shower',icon: '✿', eventName: 'Oh Baby!',           subtitle: 'A sprinkle of joy',       footer: 'Love & little footprints', border: 1 },
+  { id: 'cafe',       label: 'Cafe',       icon: '☕', eventName: 'The Cafe',           subtitle: 'Pour · Sip · Stay',       footer: 'Come back soon', border: 0 },
+  { id: 'christmas',  label: 'Christmas',  icon: '❆', eventName: 'Christmas Memories', subtitle: 'Season of warmth',        footer: 'Wishing you joy & cheer', border: 1 },
+  { id: 'halloween',  label: 'Halloween',  icon: '✦', eventName: 'Trick or Click',     subtitle: 'Spooky Season',           footer: 'Thanks for the scares', border: 1 },
+  { id: 'newyear',    label: 'New Year',   icon: '✧', eventName: 'New Year, New Memories', subtitle: 'Est. 2026',           footer: "Here's to another year", border: 0 },
+];
+
+const THEMES_KEY = 'photobooth_themes_v1';
+
+function loadThemePresets() {
+  try {
+    const raw = localStorage.getItem(THEMES_KEY);
+    if (!raw) return DEFAULT_THEME_PRESETS.map(t => ({ ...t }));
+    const saved = JSON.parse(raw);
+    if (!Array.isArray(saved)) return DEFAULT_THEME_PRESETS.map(t => ({ ...t }));
+    // Merge: any default theme not in saved gets appended (handles upgrades)
+    const byId = new Map(saved.map(t => [t.id, t]));
+    DEFAULT_THEME_PRESETS.forEach(def => {
+      if (!byId.has(def.id)) byId.set(def.id, { ...def });
+    });
+    return Array.from(byId.values());
+  } catch {
+    return DEFAULT_THEME_PRESETS.map(t => ({ ...t }));
+  }
+}
+
+function saveThemePresets(list) {
+  try { localStorage.setItem(THEMES_KEY, JSON.stringify(list)); } catch {}
+}
+
+let THEME_PRESETS = loadThemePresets();
+
+function renderThemePresets() {
+  const row = document.getElementById('themePresetsRow');
+  if (!row) return;
+  THEME_PRESETS = loadThemePresets();
+  row.innerHTML = THEME_PRESETS.map(t => `
+    <button type="button" class="theme-chip" onclick="applyThemePreset('${t.id}')">
+      <span class="theme-chip-icon">${t.icon}</span>
+      <span class="theme-chip-label">${escapeHtml(t.label)}</span>
+    </button>
+  `).join('');
+}
+
+function applyThemePreset(id) {
+  const t = THEME_PRESETS.find(x => x.id === id);
+  if (!t) return;
+  document.getElementById('eventName').value = t.eventName;
+  document.getElementById('subtitle').value = t.subtitle;
+  document.getElementById('footer').value = t.footer;
+  const borderSlider = document.getElementById('borderToggle');
+  if (borderSlider) {
+    borderSlider.value = t.border;
+    try { updateBorderMode(t.border); } catch {}
+  }
+  document.querySelectorAll('#themePresetsRow .theme-chip').forEach(el => {
+    el.classList.toggle('selected', el.querySelector('.theme-chip-label')?.textContent === t.label);
+  });
+  const toast = document.getElementById('saveToast');
+  if (toast) {
+    toast.textContent = `Applied "${t.label}" theme — don't forget to Save Changes`;
+    toast.className = 'text-sm text-center mt-3 min-h-[20px] text-primary';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ── Theme editor UI ───────────────────────── */
+function renderThemeEditor() {
+  const wrap = document.getElementById('themeEditorList');
+  if (!wrap) return;
+  THEME_PRESETS = loadThemePresets();
+  wrap.innerHTML = THEME_PRESETS.map((t, i) => `
+    <div class="theme-editor-card" data-idx="${i}">
+      <div class="flex items-center gap-3 mb-3">
+        <input type="text" value="${escapeHtml(t.icon)}" maxlength="2"
+               class="theme-ed-icon" data-field="icon" oninput="updateThemeField(${i}, 'icon', this.value)"/>
+        <input type="text" value="${escapeHtml(t.label)}"
+               class="theme-ed-label flex-1" data-field="label"
+               oninput="updateThemeField(${i}, 'label', this.value)"
+               placeholder="Theme label"/>
+      </div>
+      <label class="theme-ed-flabel">Event Name</label>
+      <input type="text" value="${escapeHtml(t.eventName)}" class="theme-ed-input"
+             oninput="updateThemeField(${i}, 'eventName', this.value)"/>
+      <label class="theme-ed-flabel">Subtitle</label>
+      <input type="text" value="${escapeHtml(t.subtitle)}" class="theme-ed-input"
+             oninput="updateThemeField(${i}, 'subtitle', this.value)"/>
+      <label class="theme-ed-flabel">Footer</label>
+      <input type="text" value="${escapeHtml(t.footer)}" class="theme-ed-input"
+             oninput="updateThemeField(${i}, 'footer', this.value)"/>
+      <label class="theme-ed-flabel">Photo Border</label>
+      <select class="theme-ed-input" onchange="updateThemeField(${i}, 'border', Number(this.value))">
+        <option value="0" ${t.border===0?'selected':''}>None</option>
+        <option value="1" ${t.border===1?'selected':''}>Classic</option>
+        <option value="2" ${t.border===2?'selected':''}>Polaroid</option>
+      </select>
+    </div>
+  `).join('');
+}
+
+function updateThemeField(idx, field, value) {
+  THEME_PRESETS[idx][field] = value;
+  saveThemePresets(THEME_PRESETS);
+  // Live update the chip row in Brand tab
+  renderThemePresets();
+}
+
+function resetThemesToDefaults() {
+  if (!confirm('Reset all themes to their original defaults? Your edits will be lost.')) return;
+  THEME_PRESETS = DEFAULT_THEME_PRESETS.map(t => ({ ...t }));
+  saveThemePresets(THEME_PRESETS);
+  renderThemeEditor();
+  renderThemePresets();
+}
+
+/* ── Operator stats ───────────────────────── */
+const STATS_KEY = 'photobooth_stats_v1';
+
+function todayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+function readStats() {
+  try {
+    const raw = localStorage.getItem(STATS_KEY);
+    const s = raw ? JSON.parse(raw) : {};
+    const today = todayKey();
+    if (s.date !== today) {
+      s.date = today;
+      s.sessionsToday = 0;
+      s.printsToday = 0;
+      s.modes = { single: 0, strip: 0, grid: 0 };
+    }
+    s.modes = s.modes || { single: 0, strip: 0, grid: 0 };
+    s.lifetimeSessions = s.lifetimeSessions || 0;
+    s.lifetimePrints = s.lifetimePrints || 0;
+    return s;
+  } catch {
+    return {
+      date: todayKey(),
+      sessionsToday: 0, printsToday: 0,
+      modes: { single: 0, strip: 0, grid: 0 },
+      lifetimeSessions: 0, lifetimePrints: 0,
+    };
+  }
+}
+
+function writeStats(s) {
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(s)); } catch {}
+}
+
+function recordSession(mode) {
+  const s = readStats();
+  s.sessionsToday += 1;
+  s.lifetimeSessions += 1;
+  if (mode && s.modes[mode] !== undefined) s.modes[mode] += 1;
+  writeStats(s);
+}
+
+function recordPrint() {
+  const s = readStats();
+  s.printsToday += 1;
+  s.lifetimePrints += 1;
+  writeStats(s);
+}
+
+function renderStatsDashboard() {
+  const s = readStats();
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('statsDateLabel', s.date);
+  set('statSessionsToday', s.sessionsToday);
+  set('statPrintsToday', s.printsToday);
+  set('statModeSingle', s.modes.single || 0);
+  set('statModeStrip', s.modes.strip || 0);
+  set('statModeGrid', s.modes.grid || 0);
+  set('statLifetimeSessions', s.lifetimeSessions);
+  set('statLifetimePrints', s.lifetimePrints);
+}
+
+function confirmResetStats() {
+  if (!confirm("Reset today's counters? Lifetime totals stay.")) return;
+  const s = readStats();
+  s.sessionsToday = 0;
+  s.printsToday = 0;
+  s.modes = { single: 0, strip: 0, grid: 0 };
+  writeStats(s);
+  renderStatsDashboard();
 }
 
 /* ── PIN lock ───────────────────────────────── */
@@ -1394,6 +2867,43 @@ function closePinPrompt() {
   modal.classList.add('hidden');
   modal.classList.remove('flex');
   if (pinResolver) { const r = pinResolver; pinResolver = null; r(null); }
+}
+
+const GALLERY_AUTH_USER = 'admin';
+const GALLERY_AUTH_PASS = 'jepoyjeff123';
+const GALLERY_AUTH_KEY = 'rp_gallery_unlocked';
+let galleryAuthPendingCb = null;
+
+function requireGalleryAuth(cb) {
+  if (sessionStorage.getItem(GALLERY_AUTH_KEY) === '1') { cb(); return; }
+  galleryAuthPendingCb = cb;
+  document.getElementById('galleryAuthUser').value = '';
+  document.getElementById('galleryAuthPass').value = '';
+  document.getElementById('galleryAuthError').textContent = '';
+  const modal = document.getElementById('galleryAuthModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  setTimeout(() => document.getElementById('galleryAuthUser').focus(), 50);
+}
+
+function submitGalleryAuth() {
+  const u = document.getElementById('galleryAuthUser').value.trim();
+  const p = document.getElementById('galleryAuthPass').value;
+  if (u === GALLERY_AUTH_USER && p === GALLERY_AUTH_PASS) {
+    sessionStorage.setItem(GALLERY_AUTH_KEY, '1');
+    const cb = galleryAuthPendingCb; galleryAuthPendingCb = null;
+    closeGalleryAuth();
+    if (cb) cb();
+  } else {
+    document.getElementById('galleryAuthError').textContent = 'Wrong username or password';
+  }
+}
+
+function closeGalleryAuth() {
+  const modal = document.getElementById('galleryAuthModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  galleryAuthPendingCb = null;
 }
 
 async function enterSettings() {
@@ -1469,6 +2979,12 @@ function setMode(mode) {
   document.getElementById('modeSingle').classList.toggle('active', mode === 'single');
   document.getElementById('modeStrip').classList.toggle('active', mode === 'strip');
   document.getElementById('modeGrid').classList.toggle('active', mode === 'grid');
+  const chip = document.getElementById('vfModeChip');
+  if (chip) {
+    chip.textContent = mode === 'grid' ? 'GRID 2×2'
+                     : mode === 'strip' ? 'STRIP × 3'
+                     : 'SOLO';
+  }
 
   const preview = document.getElementById('stripPreview');
   const thumb3 = document.getElementById('thumb3');
@@ -1620,6 +3136,7 @@ async function triggerCapture() {
     if (STATE.captureMode === 'strip') await captureStrip();
     else if (STATE.captureMode === 'grid') await captureGrid();
     else await captureSingle();
+    recordSession(STATE.captureMode);
   } catch (e) {
     setStatus('Capture error: ' + e.message, true);
   }
@@ -1786,7 +3303,6 @@ async function uploadSingle(blob) {
       if (data.qr) {
         STATE.lastQrDataUrl = data.qr;
         document.getElementById('printQr').src = data.qr;
-        document.getElementById('printQrWrap').classList.remove('hidden');
       }
       loadGallery();
     } catch {
@@ -1853,7 +3369,6 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
       if (data.qr) {
         STATE.lastQrDataUrl = data.qr;
         document.getElementById('printQr').src = data.qr;
-        document.getElementById('printQrWrap').classList.remove('hidden');
       }
       loadGallery();
     } catch {
@@ -1890,13 +3405,10 @@ function showPrintingScreen(photoUrl, qrDataUrl, mode) {
     mode === 'strip' ? 'Your strip is ready' :
     mode === 'grid'  ? 'Your grid is ready'  :
                        'Your photo is ready';
-  document.getElementById('printingSubtitle').textContent = 'Scan the code below to take it home digitally.';
+  document.getElementById('printingSubtitle').textContent = 'Hit print, then tap Done for your digital copy.';
 
   if (qrDataUrl) {
     document.getElementById('printQr').src = qrDataUrl;
-    document.getElementById('printQrWrap').classList.remove('hidden');
-  } else {
-    document.getElementById('printQrWrap').classList.add('hidden');
   }
 
   animateProgress();
@@ -1946,15 +3458,63 @@ function clearPrintTimer() {
   clearInterval(printProgressInterval);
 }
 
+const QR_SCREEN_AUTO_RETURN_SECS = 20;
+let qrScreenTimerInterval = null;
+
+function showQrScreen() {
+  clearPrintTimer();
+  const img = document.getElementById('qrScreenImg');
+  const imgWrap = document.getElementById('qrScreenImageWrap');
+  const missing = document.getElementById('qrScreenMissing');
+  if (STATE.lastQrDataUrl) {
+    img.src = STATE.lastQrDataUrl;
+    imgWrap.classList.remove('hidden');
+    missing.classList.add('hidden');
+  } else {
+    img.removeAttribute('src');
+    imgWrap.classList.add('hidden');
+    missing.classList.remove('hidden');
+  }
+  showScreen('qr');
+  startQrScreenTimer();
+}
+
+function startQrScreenTimer() {
+  clearQrScreenTimer();
+  let timeLeft = QR_SCREEN_AUTO_RETURN_SECS;
+  const valEl = document.getElementById('qrScreenTimer');
+  if (valEl) valEl.textContent = timeLeft;
+  qrScreenTimerInterval = setInterval(() => {
+    timeLeft--;
+    if (valEl) valEl.textContent = timeLeft;
+    if (timeLeft <= 0) {
+      clearQrScreenTimer();
+      finishSession();
+    }
+  }, 1000);
+}
+
+function clearQrScreenTimer() {
+  clearInterval(qrScreenTimerInterval);
+  qrScreenTimerInterval = null;
+}
+
 function takeAnother() {
   clearPrintTimer();
+  clearQrScreenTimer();
   showScreen('viewfinder');
 }
 
 function finishSession() {
   clearPrintTimer();
-  showScreen('gallery');
-  loadGallery();
+  // If a digital copy exists and user is still on the printing screen,
+  // show the QR screen first so they can scan before leaving.
+  if (STATE.currentScreen === 'printing' && STATE.lastQrDataUrl) {
+    showQrScreen();
+    return;
+  }
+  clearQrScreenTimer();
+  resetToIdle();
 }
 
 /* ════════════════════════════════════════════
@@ -2125,11 +3685,16 @@ function updateStatusStrip() {
   const printerDot = document.getElementById('stPrinterDot');
   const printerLabel = document.getElementById('stPrinterLabel');
   const mode = (SETTINGS_CACHE.connectionMode || 'bluetooth');
-  const ready = mode === 'wifi' ? !!SETTINGS_CACHE.printerIp : (typeof PRINTER !== 'undefined' && PRINTER.connected);
+  const usbReady = !!(Number(SETTINGS_CACHE.usbVendorId) && Number(SETTINGS_CACHE.usbProductId));
+  const ready =
+    mode === 'wifi' ? !!SETTINGS_CACHE.printerIp :
+    mode === 'usb'  ? usbReady :
+                      (typeof PRINTER !== 'undefined' && PRINTER.connected);
   printerDot.className = 'w-2 h-2 rounded-full ' + (ready ? 'bg-success' : 'bg-warning');
-  printerLabel.textContent = mode === 'wifi'
-    ? (ready ? 'Wi-Fi printer' : 'Set printer IP')
-    : (ready ? (PRINTER.name || 'BT printer') : 'Pair BT printer');
+  printerLabel.textContent =
+    mode === 'wifi' ? (ready ? 'Wi-Fi printer' : 'Set printer IP') :
+    mode === 'usb'  ? (ready ? 'USB printer'  : 'Pick USB printer') :
+                      (ready ? (PRINTER.name || 'BT printer') : 'Pair BT printer');
   // Network dot
   const online = navigator.onLine;
   const netDot = document.getElementById('stNetDot');
@@ -2256,14 +3821,60 @@ function setConnectionMode(mode) {
   SETTINGS_CACHE.connectionMode = mode;
   document.getElementById('connModeBluetooth').classList.toggle('active', mode === 'bluetooth');
   document.getElementById('connModeWifi').classList.toggle('active', mode === 'wifi');
+  document.getElementById('connModeUsb').classList.toggle('active', mode === 'usb');
   document.getElementById('wifiConfig').classList.toggle('hidden', mode !== 'wifi');
+  document.getElementById('usbConfig').classList.toggle('hidden', mode !== 'usb');
   const help = document.getElementById('printerHelp');
-  if (help) help.textContent = mode === 'wifi'
-    ? 'Server prints over the network (port 9100). Works on Safari/iPad kiosks.'
-    : 'Connect a Bluetooth ESC/POS receipt printer (58mm). Requires Chrome/Edge.';
+  if (help) help.textContent =
+    mode === 'wifi' ? 'Server prints over the network (port 9100). Works on Safari/iPad kiosks.' :
+    mode === 'usb'  ? 'Server prints over USB (printer plugged into the server machine). Works on any browser.' :
+                      'Connect a Bluetooth ESC/POS receipt printer. Requires Chrome/Edge.';
   const connectBtn = document.getElementById('connectPrinterBtn');
-  if (connectBtn) connectBtn.classList.toggle('hidden', mode === 'wifi');
+  if (connectBtn) connectBtn.classList.toggle('hidden', mode === 'wifi' || mode === 'usb');
+  if (mode === 'usb') refreshUsbDevices();
   updatePrinterUI();
+}
+
+function onUsbDeviceChange(e) {
+  const [vid, pid] = e.target.value.split(':').map(n => Number(n) || 0);
+  SETTINGS_CACHE.usbVendorId = vid;
+  SETTINGS_CACHE.usbProductId = pid;
+  updateStatusStrip();
+}
+
+async function refreshUsbDevices() {
+  const sel = document.getElementById('usbDeviceSelect');
+  sel.innerHTML = '<option value="">loading…</option>';
+  try {
+    const r = await fetch('/api/print/usb-devices', { cache: 'no-store' });
+    const data = await r.json();
+    const list = data.devices || [];
+    if (!list.length) {
+      sel.innerHTML = '<option value="">no USB devices found</option>';
+      return;
+    }
+    const options = list.map(d => {
+      const tag = d.isPrinter ? ' ★ printer' : '';
+      return `<option value="${d.vendorId}:${d.productId}">${d.vendorIdHex}:${d.productIdHex}${tag}</option>`;
+    });
+    sel.innerHTML = options.join('');
+    // Re-select the saved device if present, otherwise fall back to the first printer-class device.
+    const savedVid = Number(SETTINGS_CACHE.usbVendorId) || 0;
+    const savedPid = Number(SETTINGS_CACHE.usbProductId) || 0;
+    const savedMatch = list.find(d => d.vendorId === savedVid && d.productId === savedPid);
+    const preferred = savedMatch || list.find(d => d.isPrinter) || list[0];
+    if (preferred) {
+      sel.value = `${preferred.vendorId}:${preferred.productId}`;
+      // Mirror the selection into SETTINGS_CACHE unconditionally — the native
+      // 'change' event does NOT fire on programmatic sel.value assignment, so
+      // we have to update state ourselves.
+      SETTINGS_CACHE.usbVendorId = preferred.vendorId;
+      SETTINGS_CACHE.usbProductId = preferred.productId;
+      updateStatusStrip();
+    }
+  } catch (e) {
+    sel.innerHTML = `<option value="">error: ${e.message}</option>`;
+  }
 }
 
 async function loadSettings() {
@@ -2303,16 +3914,21 @@ async function loadSettings() {
 }
 
 function applyBranding(s) {
-  const name = (s.eventName || 'Receipt Photobooth').trim();
+  const name = (s.eventName || 'Click and Keep').trim();
   document.getElementById('brandTitle').textContent = name;
   // Idle hero: first word in script font, remaining word(s) on a second line in display serif.
   const escape = (t) => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const parts = name.split(/\s+/);
   const first = escape(parts[0]);
   const rest = parts.slice(1, 3).map(escape).join(' ');
+  // Pick a hero font-size that keeps the first word inside the 420px receipt card.
+  // Dancing Script bold renders at ~0.7 × fontSize per char (mixed-case); cap at ~340px wide.
+  const firstLen = Math.max(1, parts[0].length);
+  const fsPx = Math.max(36, Math.min(96, Math.floor(340 / (firstLen * 0.7))));
+  const style = `font-size:${fsPx}px; line-height:1; display:block;`;
   document.getElementById('idleBrand').innerHTML = rest
-    ? `<span class="font-script block text-[9rem] leading-[0.9] text-primary mb-4">${first}</span><span class="block">${rest}</span>`
-    : `<span class="font-script block text-[9rem] leading-[0.9] text-primary">${first}</span>`;
+    ? `<span class="font-script text-primary mb-4" style="${style}">${first}</span><span class="block">${rest}</span>`
+    : `<span class="font-script text-primary" style="${style}">${first}</span>`;
   if (s.subtitle && s.subtitle.trim()) {
     document.getElementById('idleSubtitle').textContent = s.subtitle.trim();
   }
@@ -2325,7 +3941,7 @@ async function saveSettings() {
   try {
     const frameVal = document.getElementById('borderToggle').value;
     const body = {
-      eventName: document.getElementById('eventName').value.trim() || 'Receipt Photobooth',
+      eventName: document.getElementById('eventName').value.trim() || 'Click and Keep',
       subtitle: document.getElementById('subtitle').value.trim(),
       footer: document.getElementById('footer').value.trim() || 'Thank you!',
       countdown: Number(document.getElementById('countdown').value),
@@ -2334,6 +3950,8 @@ async function saveSettings() {
       connectionMode: SETTINGS_CACHE.connectionMode || 'bluetooth',
       printerIp: document.getElementById('printerIp').value.trim(),
       printerPort: Number(document.getElementById('printerPort').value) || 9100,
+      usbVendorId: Number(SETTINGS_CACHE.usbVendorId) || 0,
+      usbProductId: Number(SETTINGS_CACHE.usbProductId) || 0,
       copies: Number(document.getElementById('copies').value) || 1,
       autoPrint: document.getElementById('autoPrint').value === 'true',
       paperWidth: SETTINGS_CACHE.paperWidth || 576,
@@ -2378,14 +3996,26 @@ function renderGallery(photos) {
   const grid = document.getElementById('galleryGrid');
   if (!photos.length) {
     grid.innerHTML = `
-      <div class="col-span-full text-center py-16">
+      <div class="text-center py-16">
         <span class="material-symbols-outlined text-6xl text-muted opacity-50">photo_library</span>
         <p class="text-secondary mt-3">No photos yet</p>
         <button class="btn-primary mt-5 text-sm py-2.5 px-5" onclick="showScreen('viewfinder')">Take your first photo</button>
       </div>`;
+    document.getElementById('cntSolo').textContent = '0';
+    document.getElementById('cntStrip').textContent = '0';
+    document.getElementById('cntGrid').textContent = '0';
     return;
   }
-  grid.innerHTML = photos.map(p => {
+
+  const solos = photos.filter(p => !p.isStrip && !p.isGrid);
+  const strips = photos.filter(p => p.isStrip);
+  const grids = photos.filter(p => p.isGrid);
+
+  document.getElementById('cntSolo').textContent = solos.length;
+  document.getElementById('cntStrip').textContent = strips.length;
+  document.getElementById('cntGrid').textContent = grids.length;
+
+  function cardHtml(p) {
     const url = p.photoUrl || ('/uploads/' + p.filename);
     return `
       <div class="relative bg-cream-200 rounded-lg overflow-hidden group shadow-soft-sm" id="card-${p.id}">
@@ -2404,7 +4034,53 @@ function renderGallery(photos) {
         </button>
       </div>
     `;
-  }).join('');
+  }
+
+  function sectionHtml(id, label, items) {
+    const inner = items.length
+      ? `<div class="grid grid-cols-3 gap-4">${items.map(cardHtml).join('')}</div>`
+      : `<div class="gallery-section-empty">No ${label.toLowerCase()} photos yet</div>`;
+    return `
+      <section id="${id}" class="gallery-section">
+        <div class="gallery-section-head">${label} · ${items.length}</div>
+        ${inner}
+      </section>
+    `;
+  }
+
+  grid.innerHTML =
+    sectionHtml('gal-solo', 'Solo', solos) +
+    sectionHtml('gal-strip', 'Strip', strips) +
+    sectionHtml('gal-grid', 'Grid', grids);
+
+  initGalleryScrollSpy();
+}
+
+function scrollToGallerySection(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  setActiveGalleryTab(id);
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function setActiveGalleryTab(id) {
+  document.querySelectorAll('#screen-gallery .gallery-tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.target === id);
+  });
+}
+
+let galleryScrollObserver = null;
+function initGalleryScrollSpy() {
+  if (galleryScrollObserver) galleryScrollObserver.disconnect();
+  const sections = document.querySelectorAll('#screen-gallery .gallery-section');
+  if (!sections.length) return;
+  galleryScrollObserver = new IntersectionObserver((entries) => {
+    const visible = entries
+      .filter(e => e.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+    if (visible[0]) setActiveGalleryTab(visible[0].target.id);
+  }, { rootMargin: '-120px 0px -55% 0px', threshold: 0 });
+  sections.forEach(s => galleryScrollObserver.observe(s));
 }
 
 async function reprintPhoto(id, e) {

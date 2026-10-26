@@ -1,10 +1,38 @@
 const ESC = 0x1b;
 const GS = 0x1d;
 
+// Map common Unicode punctuation and accented letters to ASCII before the
+// printer's single-byte codepage drops them to '?'.
+const TRANSLIT: Record<string, string> = {
+  '–': '-', '—': '-', '−': '-',
+  '‘': "'", '’': "'", '‚': ',', '′': "'",
+  '“': '"', '”': '"', '„': '"', '″': '"',
+  '…': '...', ' ': ' ', '·': '.',
+  'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a',
+  'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
+  'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
+  'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'õ': 'o',
+  'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
+  'ñ': 'n', 'ç': 'c', 'ß': 'ss',
+  'Á': 'A', 'À': 'A', 'Ä': 'A', 'Â': 'A', 'Ã': 'A', 'Å': 'A',
+  'É': 'E', 'È': 'E', 'Ë': 'E', 'Ê': 'E',
+  'Í': 'I', 'Ì': 'I', 'Ï': 'I', 'Î': 'I',
+  'Ó': 'O', 'Ò': 'O', 'Ö': 'O', 'Ô': 'O', 'Õ': 'O',
+  'Ú': 'U', 'Ù': 'U', 'Ü': 'U', 'Û': 'U',
+  'Ñ': 'N', 'Ç': 'C',
+};
+
+function transliterate(str: string): string {
+  let out = '';
+  for (const ch of str) out += TRANSLIT[ch] ?? ch;
+  return out;
+}
+
 function textBytes(str: string): number[] {
+  const normalized = transliterate(str);
   const bytes: number[] = [];
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
+  for (let i = 0; i < normalized.length; i++) {
+    const code = normalized.charCodeAt(i);
     bytes.push(code < 256 ? code : 63);
   }
   return bytes;
@@ -59,8 +87,9 @@ export function buildReceiptBytes(opts: {
   ditherRows: Uint8Array[];
   qrUrl?: string;
   isReprint?: boolean;
+  dateLine?: string;
 }): Uint8Array {
-  const { eventName, subtitle, footer, ditherRows, qrUrl } = opts;
+  const { eventName, subtitle, footer, ditherRows, qrUrl, dateLine } = opts;
 
   const separator = '-'.repeat(32);
   const newline = [0x0a];
@@ -81,6 +110,11 @@ export function buildReceiptBytes(opts: {
 
   if (subtitle) {
     parts.push(textBytes(subtitle));
+    parts.push(newline);
+  }
+
+  if (dateLine) {
+    parts.push(textBytes(dateLine));
     parts.push(newline);
   }
 

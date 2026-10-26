@@ -4,23 +4,39 @@ const path = require('path');
 const SETTINGS_PATH = path.join(__dirname, '..', 'settings.json');
 
 const defaults = {
-  eventName: 'Photo Booth',
-  subtitle: '',
-  footer: 'Thank you!',
+  eventName: 'Click and Keep',
+  subtitle: 'Snap it · Keep it',
+  footer: 'Thanks for the memory',
   stripCount: 1,
   countdown: 3,
   paperWidth: 576,
   frame: 'none',
   mode: 'single',
-  connectionMode: 'bluetooth', // 'wifi' | 'bluetooth' | 'none'
+  connectionMode: 'bluetooth', // 'wifi' | 'bluetooth' | 'usb' | 'none'
   printerIp: '',
   printerPort: 9100,
+  usbVendorId: 0,
+  usbProductId: 0,
   copies: 1,
   autoPrint: false,
 };
 
 if (!fs.existsSync(SETTINGS_PATH)) {
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(defaults, null, 2));
+}
+
+function writeJsonAtomic(filePath, data) {
+  const tmp = filePath + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, filePath);
+}
+
+let settingsLock = Promise.resolve();
+function withLock(fn) {
+  const run = () => Promise.resolve().then(fn);
+  const next = settingsLock.then(run, run);
+  settingsLock = next.catch(() => {});
+  return next;
 }
 
 function getSettings() {
@@ -32,11 +48,13 @@ function getSettings() {
   }
 }
 
-function saveSettings(data) {
-  const current = getSettings();
-  const merged = { ...current, ...data };
-  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(merged, null, 2));
-  return merged;
+async function saveSettings(data) {
+  return withLock(() => {
+    const current = getSettings();
+    const merged = { ...current, ...data };
+    writeJsonAtomic(SETTINGS_PATH, merged);
+    return merged;
+  });
 }
 
 module.exports = { getSettings, saveSettings };

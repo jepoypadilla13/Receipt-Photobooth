@@ -37,16 +37,13 @@ async function applyFrame(buffer, frameType) {
 }
 
 async function ditherBuffer(inputBuffer, paperWidth = 576) {
-  // Enhancement pipeline before dithering:
-  // normalize() stretches the histogram for fuller tonal range,
-  // linear() boosts contrast (multiplier, offset) so faces "pop",
-  // sharpen() adds crisp edge detail that survives 1-bit conversion,
-  // grayscale() converts to single-channel for dithering.
+  // Enhancement pipeline before dithering. Tuned to match the lighter output
+  // of the client-side (BT) pipeline — sharpen() was crushing shadows into
+  // too much black ink; linear() offset lifts midtones.
   const { data, info } = await sharp(inputBuffer)
     .resize(paperWidth, null, { fit: 'inside' })
     .normalize()
-    .linear(1.15, -18)
-    .sharpen({ sigma: 0.8, m1: 0.5, m2: 2 })
+    .linear(1.0, 30)
     .grayscale()
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -55,11 +52,14 @@ async function ditherBuffer(inputBuffer, paperWidth = 576) {
   const height = info.height;
   const gray = new Float32Array(data);
 
+  // Floyd-Steinberg threshold. 128 = neutral midpoint.
+  // Lower = fewer pixels fall below the cutoff = lighter output.
+  const THRESHOLD = 128;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x;
       const old = gray[idx];
-      const nw = old < 128 ? 0 : 255;
+      const nw = old < THRESHOLD ? 0 : 255;
       gray[idx] = nw;
       const err = old - nw;
       if (x + 1 < width)                   gray[idx + 1]                  += err * 7 / 16;
@@ -74,7 +74,7 @@ async function ditherBuffer(inputBuffer, paperWidth = 576) {
   for (let y = 0; y < height; y++) {
     const row = new Uint8Array(bytesPerRow);
     for (let x = 0; x < width; x++) {
-      if (gray[y * width + x] < 128) {
+      if (gray[y * width + x] < THRESHOLD) {
         const byteIdx = Math.floor(x / 8);
         const bitIdx = 7 - (x % 8);
         row[byteIdx] |= (1 << bitIdx);
@@ -92,10 +92,38 @@ function escposBold(on)        { return Buffer.from([0x1b, 0x45, on ? 0x01 : 0x0
 function escposFeed(n = 1)     { return Buffer.from(new Array(n).fill(0x0a)); }
 function escposCut()           { return Buffer.from([0x1d, 0x56, 0x42, 0x00]); }
 
+// Map common Unicode punctuation and accented letters to ASCII before the
+// printer's single-byte codepage drops them to '?'.
+const TRANSLIT = {
+  '–': '-', '—': '-', '−': '-',
+  '‘': "'", '’': "'", '‚': ',', '′': "'",
+  '“': '"', '”': '"', '„': '"', '″': '"',
+  '…': '...', ' ': ' ', '·': '.',
+  'á': 'a', 'à': 'a', 'ä': 'a', 'â': 'a', 'ã': 'a', 'å': 'a',
+  'é': 'e', 'è': 'e', 'ë': 'e', 'ê': 'e',
+  'í': 'i', 'ì': 'i', 'ï': 'i', 'î': 'i',
+  'ó': 'o', 'ò': 'o', 'ö': 'o', 'ô': 'o', 'õ': 'o',
+  'ú': 'u', 'ù': 'u', 'ü': 'u', 'û': 'u',
+  'ñ': 'n', 'ç': 'c', 'ß': 'ss',
+  'Á': 'A', 'À': 'A', 'Ä': 'A', 'Â': 'A', 'Ã': 'A', 'Å': 'A',
+  'É': 'E', 'È': 'E', 'Ë': 'E', 'Ê': 'E',
+  'Í': 'I', 'Ì': 'I', 'Ï': 'I', 'Î': 'I',
+  'Ó': 'O', 'Ò': 'O', 'Ö': 'O', 'Ô': 'O', 'Õ': 'O',
+  'Ú': 'U', 'Ù': 'U', 'Ü': 'U', 'Û': 'U',
+  'Ñ': 'N', 'Ç': 'C',
+};
+
+function transliterate(str) {
+  let out = '';
+  for (const ch of str) out += TRANSLIT[ch] ?? ch;
+  return out;
+}
+
 function textBytes(str) {
+  const normalized = transliterate(str);
   const bytes = [];
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
+  for (let i = 0; i < normalized.length; i++) {
+    const code = normalized.charCodeAt(i);
     bytes.push(code < 256 ? code : 63);
   }
   return Buffer.from(bytes);

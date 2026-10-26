@@ -1,6 +1,6 @@
 {
-  "name": "Receipt Photobooth",
-  "short_name": "Photobooth",
+  "name": "Click and Keep",
+  "short_name": "Click & Keep",
   "description": "Capture, dither, and print photos to a thermal receipt printer.",
   "start_url": "/",
   "display": "standalone",

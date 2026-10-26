@@ -63,19 +63,32 @@
     });
   }
 
+  // Cap printed height to reduce thermal-head heat buildup (helps hide the
+  // mid-print seam on BT printers). Does not affect the full-res photo
+  // uploaded to the server — only what's sent to the printer.
+  const MAX_PRINT_HEIGHT = 400;
+
   async function ditherToBitmapBytes(blob, paperWidth) {
     const img = await loadImage(blob);
     const srcW = img.width || img.naturalWidth;
     const srcH = img.height || img.naturalHeight;
     const targetW = paperWidth;
-    const targetH = Math.max(1, Math.round(srcH * targetW / srcW));
+    const naturalH = Math.max(1, Math.round(srcH * targetW / srcW));
+    const targetH = Math.min(naturalH, MAX_PRINT_HEIGHT);
+    // If we clamped, center-crop the source vertically so output still fills paper width.
+    const srcCropH = targetH === naturalH ? srcH : Math.round(srcH * targetH / naturalH);
+    const srcCropY = Math.round((srcH - srcCropH) / 2);
     const canvas = document.createElement('canvas');
     canvas.width = targetW;
     canvas.height = targetH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
+    // Pre-dither filtering (GPU, free). blur softens micro-detail so dither
+    // doesn't speckle; brightness/contrast lift midtones and reduce harsh blacks.
+    ctx.filter = 'blur(0.6px) brightness(1.2) contrast(0.85)';
+    ctx.drawImage(img, 0, srcCropY, srcW, srcCropH, 0, 0, targetW, targetH);
+    ctx.filter = 'none';
     const { data } = ctx.getImageData(0, 0, targetW, targetH);
 
     // Grayscale + normalize + contrast (mirror of server's pipeline)
@@ -90,17 +103,19 @@
     const range = (maxV - minV) || 1;
     for (let i = 0; i < gray.length; i++) {
       const stretched = (gray[i] - minV) * 255 / range;
-      const boosted = stretched * 1.15 - 18;
+      const boosted = stretched * 1.15 + 10; // modest lift above BT baseline
       gray[i] = boosted < 0 ? 0 : boosted > 255 ? 255 : boosted;
     }
 
-    // Floyd-Steinberg dither
+    // Floyd-Steinberg threshold back to 125 (near neutral 128). Preserves
+    // detail; iteration lesson learned — super-low thresholds mush the image.
+    const THRESHOLD = 125;
     const w = targetW, h = targetH;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const idx = y * w + x;
         const old = gray[idx];
-        const nw = old < 128 ? 0 : 255;
+        const nw = old < THRESHOLD ? 0 : 255;
         gray[idx] = nw;
         const err = old - nw;
         if (x + 1 < w)                gray[idx + 1]             += err * 7 / 16;
@@ -115,7 +130,7 @@
     for (let y = 0; y < h; y++) {
       const row = new Uint8Array(bytesPerRow);
       for (let x = 0; x < w; x++) {
-        if (gray[y * w + x] < 128) {
+        if (gray[y * w + x] < THRESHOLD) {
           row[x >> 3] |= 1 << (7 - (x & 7));
         }
       }

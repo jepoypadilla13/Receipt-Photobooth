@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import PhotoboothScreen from './src/screens/PhotoboothScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import { colors } from './src/theme';
 
 export type RootStackParamList = {
   Photobooth: undefined;
@@ -15,8 +16,11 @@ const theme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    background: '#0a0a0a',
-    card: '#0a0a0a',
+    background: colors.bg,
+    card: colors.bg,
+    border: colors.border,
+    text: colors.textPrimary,
+    primary: colors.accent,
   },
 };
 
@@ -35,9 +39,10 @@ export default function App() {
           component={SettingsScreen}
           options={{
             title: 'Settings',
-            headerStyle: { backgroundColor: '#0a0a0a' },
-            headerTintColor: '#ffffff',
-            headerTitleStyle: { color: '#ffffff' },
+            headerStyle: { backgroundColor: colors.bg },
+            headerTintColor: colors.textPrimary,
+            headerTitleStyle: { color: colors.textPrimary, fontWeight: '700' },
+            headerShadowVisible: false,
           }}
         />
       </Stack.Navigator>

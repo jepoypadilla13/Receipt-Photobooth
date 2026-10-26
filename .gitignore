@@ -24,6 +24,7 @@ android/
 server/uploads/
 server/.admin_token
 server/settings.json
+server/certs/
 
 # Metro cache
 .metro-cache/

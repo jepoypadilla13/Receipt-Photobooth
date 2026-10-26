@@ -7,14 +7,44 @@ const CHUNK_SIZE = 512;
 
 let manager: BleManager | null = null;
 
-function getManager(): BleManager {
+export function getManager(): BleManager {
   if (!manager) {
     manager = new BleManager();
   }
   return manager;
 }
 
-async function requestAndroidPermissions(): Promise<void> {
+// Single app-wide paired device. Both SettingsScreen (pairs) and
+// PhotoboothScreen (prints) read from here so state can't desync.
+let pairedDevice: Device | null = null;
+const pairedListeners = new Set<(d: Device | null) => void>();
+
+export function getPairedDevice(): Device | null {
+  return pairedDevice;
+}
+
+export function isPaired(): boolean {
+  return pairedDevice !== null;
+}
+
+export async function setPairedDevice(device: Device | null): Promise<void> {
+  // Hang up on the previous device so we never hold two concurrent connections
+  // to the same (one-central-only) printer peripheral.
+  if (pairedDevice && pairedDevice !== device) {
+    try { await pairedDevice.cancelConnection(); } catch {}
+  }
+  pairedDevice = device;
+  for (const fn of pairedListeners) {
+    try { fn(device); } catch {}
+  }
+}
+
+export function subscribePaired(fn: (d: Device | null) => void): () => void {
+  pairedListeners.add(fn);
+  return () => pairedListeners.delete(fn);
+}
+
+export async function requestAndroidPermissions(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await PermissionsAndroid.requestMultiple([
     PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
