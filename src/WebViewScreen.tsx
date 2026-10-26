@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react';
-import { StyleSheet, StatusBar } from 'react-native';
+import { StyleSheet, StatusBar, Linking } from 'react-native';
+import Constants from 'expo-constants';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Buffer } from 'buffer';
@@ -37,6 +38,8 @@ const BRIDGE_INIT = `
     disconnect: function() { return callNative('disconnect'); },
     printBytes: function(bytesBase64) { return callNative('print', { bytesBase64: bytesBase64 }); },
     isConnected: function() { return callNative('isConnected'); },
+    getAppVersion: function() { return callNative('getAppVersion'); },
+    openUrl: function(url) { return callNative('openUrl', { url: url }); },
     _resolve: function(id, result) {
       var p = pending.get(id);
       if (p) { pending.delete(id); p.resolve(result); }
@@ -53,7 +56,7 @@ true;
 type BridgeCall = {
   type: 'bridge_call';
   id: string;
-  method: 'scan' | 'connect' | 'disconnect' | 'print' | 'isConnected';
+  method: 'scan' | 'connect' | 'disconnect' | 'print' | 'isConnected' | 'getAppVersion' | 'openUrl';
   args: Record<string, unknown>;
 };
 
@@ -95,6 +98,16 @@ export default function WebViewScreen() {
         }
         case 'isConnected': {
           result = isPaired();
+          break;
+        }
+        case 'getAppVersion': {
+          result = Constants.expoConfig?.version ?? '0.0.0';
+          break;
+        }
+        case 'openUrl': {
+          const url = String(msg.args.url);
+          await Linking.openURL(url);
+          result = true;
           break;
         }
         default:

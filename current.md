@@ -79,6 +79,22 @@ Server audit identified ~10 issues. Two highest-priority ones fixed this session
 - `server/.admin_token` — gitignored; contains the shared secret for `/api/*`.
 - Any Expo access tokens — used only in-session via `EXPO_TOKEN` env var; nothing was written to disk by me.
 
+## Release process (APK)
+
+The APK is a WebView wrapping `photobooth.jepoybiz.com`. Most changes land as PWA edits (instant via SW cache bump). The APK only needs rebuilding when native code changes — new bridge methods, dep bumps, `app.json` changes.
+
+**When you do release a new APK:**
+
+1. Bump `expo.version` in `app.json` (e.g. `1.0.0` → `1.0.1`).
+2. `eas build --profile preview --platform android` (needs `EXPO_TOKEN`).
+3. Copy the resulting install URL from EAS.
+4. Edit `server/public/apk-latest.json`:
+   - Set `version` to match `app.json`.
+   - Replace `apkUrl` with the new install URL.
+5. Commit + push.
+
+Tablets running the previous APK will fetch `/apk-latest.json` on next page load, see the newer version, and show an "Update available" banner at the top with a one-tap Download button that opens the APK URL in the system browser. User taps the downloaded APK → installs over the old one. (Full silent install isn't possible for sideloaded APKs — this is as automatic as it gets without Device Owner / MDM.)
+
 ## 2026-10-26 — Pinned: Bluetooth as the chosen print path (PSD-200I)
 
 **Decision:** Use **Bluetooth**, not USB-OTG, for the PSD-200I.

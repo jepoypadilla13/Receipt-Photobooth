@@ -2061,6 +2061,18 @@ tailwind.config = {
   </div>
 </div>
 
+<div id="apkUpdateBanner" class="fixed top-0 left-0 right-0 z-[270] hidden items-center gap-3 bg-primary text-on-primary px-4 py-3 shadow-soft-lg">
+  <span class="material-symbols-outlined">system_update</span>
+  <div class="flex-1 text-sm">
+    <span class="font-semibold">App update available</span>
+    <span class="opacity-80 ml-1 hidden sm:inline" id="apkUpdateVersions"></span>
+  </div>
+  <button class="bg-on-primary text-primary rounded-full px-4 py-1.5 text-sm font-semibold" onclick="downloadApkUpdate()">Download</button>
+  <button class="opacity-70 hover:opacity-100" onclick="dismissApkUpdate()" aria-label="Dismiss">
+    <span class="material-symbols-outlined">close</span>
+  </button>
+</div>
+
 <div id="bleDevicePickerModal" class="fixed inset-0 z-[260] hidden items-center justify-center bg-ink/70 backdrop-blur-sm p-6" onclick="if(event.target===this) closeBleDevicePicker()">
   <div class="bg-surface rounded-3xl shadow-soft p-6 max-w-sm w-full">
     <div class="flex items-center justify-between mb-3">
@@ -2234,6 +2246,60 @@ function closeBleDevicePicker() {
     window.__bleDevicePickerResolver = null;
     r(null);
   }
+}
+
+// APK update banner. Only runs inside the native WebView shell — regular
+// browsers skip the check. Compares the installed app version to the
+// published one in /apk-latest.json and offers a one-tap download.
+function versionGt(a, b) {
+  const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+async function checkForApkUpdate() {
+  if (!isNativeBridgeAvailable()) return;
+  if (sessionStorage.getItem('apk_update_dismissed')) return;
+  try {
+    const [latest, current] = await Promise.all([
+      fetch('/apk-latest.json', { cache: 'no-store' }).then(r => r.json()),
+      window.__NATIVE_BRIDGE__.getAppVersion(),
+    ]);
+    if (!latest.version || !latest.apkUrl) return;
+    if (!versionGt(latest.version, current)) return;
+    window.__latestApkUrl = latest.apkUrl;
+    const banner = document.getElementById('apkUpdateBanner');
+    const label = document.getElementById('apkUpdateVersions');
+    if (label) label.textContent = '(' + current + ' → ' + latest.version + ')';
+    banner.classList.remove('hidden');
+    banner.classList.add('flex');
+  } catch (err) {
+    console.warn('APK update check failed:', err);
+  }
+}
+
+function downloadApkUpdate() {
+  if (window.__latestApkUrl && isNativeBridgeAvailable()) {
+    window.__NATIVE_BRIDGE__.openUrl(window.__latestApkUrl).catch(() => {});
+  }
+}
+
+function dismissApkUpdate() {
+  sessionStorage.setItem('apk_update_dismissed', '1');
+  const banner = document.getElementById('apkUpdateBanner');
+  banner.classList.add('hidden');
+  banner.classList.remove('flex');
+}
+
+// Kick off the check once the page is interactive.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', checkForApkUpdate);
+} else {
+  checkForApkUpdate();
 }
 
 async function bluetoothConnect() {
