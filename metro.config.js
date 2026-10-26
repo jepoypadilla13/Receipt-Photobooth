@@ -6,7 +6,6 @@ const config = getDefaultConfig(__dirname);
 const webStubs = {
   'react-native-ble-plx': path.resolve(__dirname, 'src/lib/ble-plx-web-stub.ts'),
   'react-native-webview': path.resolve(__dirname, 'src/lib/webview-web-stub.tsx'),
-  'expo-camera': path.resolve(__dirname, 'src/lib/expo-camera-web-stub.tsx'),
   'react-native-earl-thermal-printer': path.resolve(__dirname, 'src/lib/earl-thermal-web-stub.ts'),
 };
 

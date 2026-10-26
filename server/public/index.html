@@ -2061,6 +2061,22 @@ tailwind.config = {
   </div>
 </div>
 
+<div id="bleDevicePickerModal" class="fixed inset-0 z-[260] hidden items-center justify-center bg-ink/70 backdrop-blur-sm p-6" onclick="if(event.target===this) closeBleDevicePicker()">
+  <div class="bg-surface rounded-3xl shadow-soft p-6 max-w-sm w-full">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-display text-xl text-ink">Pick a Bluetooth printer</h3>
+      <button class="text-secondary hover:text-ink" onclick="closeBleDevicePicker()" aria-label="Close">
+        <span class="material-symbols-outlined">close</span>
+      </button>
+    </div>
+    <p class="text-xs text-secondary mb-4" id="bleDevicePickerStatus">Scanning…</p>
+    <div class="max-h-80 overflow-y-auto -mx-2" id="bleDevicePickerList">
+      <div class="text-sm text-secondary px-2 py-6 text-center">Looking for devices…</div>
+    </div>
+    <button class="btn-secondary text-sm mt-4 w-full" style="padding:10px" onclick="closeBleDevicePicker()">Cancel</button>
+  </div>
+</div>
+
 <div id="galleryAuthModal" class="fixed inset-0 z-[260] hidden items-center justify-center bg-ink/70 backdrop-blur-sm p-6" onclick="if(event.target===this) closeGalleryAuth()">
   <div class="bg-surface rounded-3xl shadow-soft p-8 max-w-xs w-full text-center">
     <span class="material-symbols-outlined text-4xl text-secondary">lock</span>
@@ -2178,7 +2194,65 @@ function isWebBluetoothSupported() {
   return typeof navigator !== 'undefined' && !!navigator.bluetooth;
 }
 
+function isNativeBridgeAvailable() {
+  return typeof window !== 'undefined' && !!window.__NATIVE_BRIDGE__;
+}
+
+// Device picker modal (used only in bridge mode where there's no Chrome
+// native chooser). Returns the picked device object or null if cancelled.
+function pickBleDeviceFromList(devices) {
+  return new Promise(resolve => {
+    const modal = document.getElementById('bleDevicePickerModal');
+    const list = document.getElementById('bleDevicePickerList');
+    const status = document.getElementById('bleDevicePickerStatus');
+    status.textContent = devices.length + ' device' + (devices.length === 1 ? '' : 's') + ' found';
+    list.innerHTML = '';
+    if (!devices.length) {
+      list.innerHTML = '<div class="text-sm text-secondary px-2 py-6 text-center">No devices found. Make sure the printer is on and in range, then try again.</div>';
+    } else {
+      for (const d of devices) {
+        const btn = document.createElement('button');
+        btn.className = 'w-full text-left px-3 py-3 rounded-xl hover:bg-cream-100 border border-outline mb-2';
+        btn.innerHTML = '<div class="text-sm font-medium text-ink">' + (d.name || 'Unknown device') + '</div>' +
+                        '<div class="text-xs text-secondary mt-0.5">' + d.id + '</div>';
+        btn.onclick = () => { closeBleDevicePicker(); resolve(d); };
+        list.appendChild(btn);
+      }
+    }
+    window.__bleDevicePickerResolver = resolve;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  });
+}
+
+function closeBleDevicePicker() {
+  const modal = document.getElementById('bleDevicePickerModal');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  if (window.__bleDevicePickerResolver) {
+    const r = window.__bleDevicePickerResolver;
+    window.__bleDevicePickerResolver = null;
+    r(null);
+  }
+}
+
 async function bluetoothConnect() {
+  // Native-bridge path (inside the APK WebView). Scan via native BLE,
+  // show our own picker, then connect through the bridge.
+  if (isNativeBridgeAvailable()) {
+    const devices = await window.__NATIVE_BRIDGE__.scan(10000);
+    const picked = await pickBleDeviceFromList(devices);
+    if (!picked) throw new Error('Cancelled');
+    const connected = await window.__NATIVE_BRIDGE__.connect(picked.id);
+    PRINTER.device = { id: connected.id, name: connected.name };
+    PRINTER.characteristic = { __bridge: true }; // sentinel so bluetoothSendBytes knows we're connected
+    PRINTER.connected = true;
+    PRINTER.name = connected.name || picked.name || 'Bluetooth Printer';
+    localStorage.setItem('printerName', PRINTER.name);
+    updatePrinterUI();
+    return PRINTER.device;
+  }
+
   if (!isWebBluetoothSupported()) {
     throw new Error('Web Bluetooth not supported. Use Chrome on desktop or Android.');
   }
@@ -2218,7 +2292,11 @@ async function bluetoothConnect() {
 }
 
 function bluetoothDisconnect() {
-  try { PRINTER.device?.gatt?.disconnect(); } catch {}
+  if (isNativeBridgeAvailable()) {
+    window.__NATIVE_BRIDGE__.disconnect().catch(() => {});
+  } else {
+    try { PRINTER.device?.gatt?.disconnect(); } catch {}
+  }
   PRINTER.device = null;
   PRINTER.characteristic = null;
   PRINTER.connected = false;
@@ -2227,12 +2305,21 @@ function bluetoothDisconnect() {
   updatePrinterUI();
 }
 
-// Send ESC/POS bytes in BLE-friendly chunks
+// Send ESC/POS bytes to the connected printer. In bridge mode the native
+// shell handles chunking + delays; in web mode we chunk here.
 async function bluetoothSendBytes(bytes) {
   if (!PRINTER.characteristic) throw new Error('Printer not connected');
-  const CHUNK = 180; // safe for most BLE printers
   PRINTER.printing = true;
   try {
+    if (isNativeBridgeAvailable()) {
+      // Base64-encode once, hand off to native. Chunking happens on the RN side.
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const b64 = btoa(bin);
+      await window.__NATIVE_BRIDGE__.printBytes(b64);
+      return;
+    }
+    const CHUNK = 180; // safe for most BLE printers
     for (let i = 0; i < bytes.length; i += CHUNK) {
       const chunk = bytes.slice(i, Math.min(i + CHUNK, bytes.length));
       await PRINTER.characteristic.writeValue(chunk);

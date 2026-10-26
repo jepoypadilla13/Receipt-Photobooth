@@ -57,6 +57,35 @@ export function stopScan(): void {
   getManager().stopDeviceScan();
 }
 
+// Scan-only: enumerate nearby devices for a fixed window, resolve with the
+// unique list. Used by the WebView bridge so the PWA can show its own picker.
+export async function scanDevices(
+  timeoutMs: number = 10000
+): Promise<Array<{ id: string; name: string | null }>> {
+  await requestAndroidPermissions();
+  const mgr = getManager();
+  const found = new Map<string, { id: string; name: string | null }>();
+
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      mgr.stopDeviceScan();
+      resolve(Array.from(found.values()));
+    }, timeoutMs);
+
+    mgr.startDeviceScan(null, { allowDuplicates: false }, (error, device) => {
+      if (error) {
+        clearTimeout(timer);
+        mgr.stopDeviceScan();
+        reject(error);
+        return;
+      }
+      if (device && !found.has(device.id)) {
+        found.set(device.id, { id: device.id, name: device.name });
+      }
+    });
+  });
+}
+
 export async function scanAndConnect(
   deviceId: string,
   onFound: (device: Device) => void
