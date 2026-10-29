@@ -63,21 +63,14 @@
     });
   }
 
-  // Cap printed height to reduce thermal-head heat buildup (helps hide the
-  // mid-print seam on BT printers). Does not affect the full-res photo
-  // uploaded to the server — only what's sent to the printer.
-  const MAX_PRINT_HEIGHT = 400;
-
   async function ditherToBitmapBytes(blob, paperWidth, threshold = 125) {
     const img = await loadImage(blob);
     const srcW = img.width || img.naturalWidth;
     const srcH = img.height || img.naturalHeight;
     const targetW = paperWidth;
-    const naturalH = Math.max(1, Math.round(srcH * targetW / srcW));
-    const targetH = Math.min(naturalH, MAX_PRINT_HEIGHT);
-    // If we clamped, center-crop the source vertically so output still fills paper width.
-    const srcCropH = targetH === naturalH ? srcH : Math.round(srcH * targetH / naturalH);
-    const srcCropY = Math.round((srcH - srcCropH) / 2);
+    const targetH = Math.max(1, Math.round(srcH * targetW / srcW));
+    const srcCropH = srcH;
+    const srcCropY = 0;
     const canvas = document.createElement('canvas');
     canvas.width = targetW;
     canvas.height = targetH;
