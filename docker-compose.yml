@@ -8,13 +8,14 @@ services:
     environment:
       TZ: ${TIMEZONE:-Asia/Manila}
       PORT: 3005
+      SETTINGS_PATH: /app/data/settings.json
     ports:
       # localhost-only: Cloudflare Tunnel dials in locally; never expose to LAN/internet.
       - "127.0.0.1:3005:3005"
     volumes:
       # Persist photos, gallery index, logo, and live settings across rebuilds.
       - ./data/uploads:/app/uploads
-      - ./data/settings.json:/app/settings.json
+      - ./data:/app/data
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3005/api/settings >/dev/null || exit 1"]
       interval: 30s
