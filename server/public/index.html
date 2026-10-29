@@ -3186,7 +3186,7 @@ async function startCamera() {
 
   try {
     STATE.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: STATE.facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+      video: { facingMode: STATE.facingMode, width: { ideal: 720, max: 960 }, height: { ideal: 540, max: 720 } },
       audio: false,
     });
     const video = document.getElementById('cameraVideo');
