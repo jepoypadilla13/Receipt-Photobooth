@@ -2694,7 +2694,10 @@ async function showScreen(name) {
 
   if (name === 'viewfinder') {
     if (!STATE.stream) await startCamera();
-    armIdleTimeout();
+    // Only arm idle after the camera is actually live — otherwise the timer
+    // starts counting while the user is still looking at the permission
+    // prompt and can boot them back to idle before capture is even possible.
+    if (STATE.stream) armIdleTimeout();
   } else {
     if (name !== 'printing') stopCamera();
     disarmIdleTimeout();
@@ -3311,13 +3314,17 @@ async function captureSingle() {
 
 let retakeResolver = null;
 let retakeTimer = null;
+let retakeBlobUrl = '';
 function confirmKeepPhoto(blob) {
   return new Promise(resolve => {
+    // If a prior retake prompt is still open, resolve it first so its promise
+    // doesn't hang and so we don't stack intervals/overlays.
+    if (retakeResolver) resolveRetake(true);
     retakeResolver = resolve;
-    const url = URL.createObjectURL(blob);
+    if (retakeBlobUrl) URL.revokeObjectURL(retakeBlobUrl);
+    retakeBlobUrl = URL.createObjectURL(blob);
     const img = document.getElementById('retakePreview');
-    img.onload = () => URL.revokeObjectURL(url);
-    img.src = url;
+    img.src = retakeBlobUrl;
     const overlay = document.getElementById('retakeOverlay');
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
@@ -3337,6 +3344,7 @@ function resolveRetake(keep) {
   const overlay = document.getElementById('retakeOverlay');
   overlay.classList.add('hidden');
   overlay.classList.remove('flex');
+  if (retakeBlobUrl) { URL.revokeObjectURL(retakeBlobUrl); retakeBlobUrl = ''; }
   if (retakeResolver) { const r = retakeResolver; retakeResolver = null; r(keep); }
 }
 
@@ -3352,7 +3360,13 @@ async function captureStrip() {
     blobs.push(blob);
     const url = URL.createObjectURL(blob);
     const t = document.getElementById(`thumb${i}`);
-    t.innerHTML = `<img src="${url}" alt="frame ${i+1}">`;
+    t.innerHTML = '';
+    const thumbImg = new Image();
+    thumbImg.alt = `frame ${i+1}`;
+    thumbImg.onload = () => URL.revokeObjectURL(url);
+    thumbImg.onerror = () => URL.revokeObjectURL(url);
+    thumbImg.src = url;
+    t.appendChild(thumbImg);
     t.classList.remove('active');
     t.classList.add('done');
     if (i < 2) await sleep(500);
@@ -3373,7 +3387,13 @@ async function captureGrid() {
     blobs.push(blob);
     const url = URL.createObjectURL(blob);
     const t = document.getElementById(`thumb${i}`);
-    t.innerHTML = `<img src="${url}" alt="frame ${i+1}">`;
+    t.innerHTML = '';
+    const thumbImg = new Image();
+    thumbImg.alt = `frame ${i+1}`;
+    thumbImg.onload = () => URL.revokeObjectURL(url);
+    thumbImg.onerror = () => URL.revokeObjectURL(url);
+    thumbImg.src = url;
+    t.appendChild(thumbImg);
     t.classList.remove('active');
     t.classList.add('done');
     if (i < 3) await sleep(500);
@@ -3444,13 +3464,14 @@ async function uploadSingle(blob) {
     }
   })();
 
-  // 2) Server upload runs in background; queue on failure
+  // 2) Server upload runs in background; queue on failure.
+  // Any failure path (network, non-ok, parse) must fall through to enqueue.
   (async () => {
     try {
       const fd = new FormData();
       fd.append('photo', blob, 'photo.jpg');
       const res = await fetch('/api/photos/upload', { method: 'POST', body: fd });
-      if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+      if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();
       STATE.lastPhotoId = data.id || '';
       if (data.qr) {
@@ -3458,9 +3479,13 @@ async function uploadSingle(blob) {
         document.getElementById('printQr').src = data.qr;
       }
       loadGallery();
-    } catch {
-      await PhotoboothOffline.enqueueUpload('single', blob);
-      updateQueueIndicator();
+    } catch (e) {
+      try {
+        await PhotoboothOffline.enqueueUpload('single', blob);
+        updateQueueIndicator();
+      } catch (qe) {
+        setStatus('Upload failed and could not be queued: ' + qe.message, true);
+      }
     }
   })();
 
@@ -3513,7 +3538,7 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
       const fd = new FormData();
       blobs.forEach((b, i) => fd.append('photos', b, `frame${i + 1}.jpg`));
       const res = await fetch(endpoint, { method: 'POST', body: fd });
-      if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+      if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();
       STATE.lastPhotoId = data.id || '';
       if (data[urlKey]) {
@@ -3524,9 +3549,13 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
         document.getElementById('printQr').src = data.qr;
       }
       loadGallery();
-    } catch {
-      await PhotoboothOffline.enqueueUpload(mode, blobs);
-      updateQueueIndicator();
+    } catch (e) {
+      try {
+        await PhotoboothOffline.enqueueUpload(mode, blobs);
+        updateQueueIndicator();
+      } catch (qe) {
+        setStatus('Upload failed and could not be queued: ' + qe.message, true);
+      }
     }
   })();
 
@@ -3545,6 +3574,10 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
    PRINTING SCREEN
 ════════════════════════════════════════════ */
 function showPrintingScreen(photoUrl, qrDataUrl, mode) {
+  // Revoke the previous printing-screen blob URL to prevent memory build-up
+  // across sessions. Safe to call on any string: non-blob URLs are ignored.
+  if (STATE.lastPrintBlobUrl) URL.revokeObjectURL(STATE.lastPrintBlobUrl);
+  STATE.lastPrintBlobUrl = (typeof photoUrl === 'string' && photoUrl.startsWith('blob:')) ? photoUrl : '';
   STATE.lastQrDataUrl = qrDataUrl || '';
 
   const receiptEl = document.getElementById('printingReceipt');

@@ -378,8 +378,12 @@
           fd.append('photo', blobs[0], `queued_${item.id}.jpg`);
         }
         const r = await fetch(url, { method: 'POST', body: fd });
-        if (r.ok) { await queueRemove(item.id); synced++; }
-        else break;
+        if (r.ok) { await queueRemove(item.id); synced++; continue; }
+        // 4xx = this specific item is unretriable (bad shape, too big, etc.);
+        // drop it so it doesn't block the rest of the queue forever.
+        // 5xx or network error = the server/connection is the problem, stop.
+        if (r.status >= 400 && r.status < 500) { await queueRemove(item.id); continue; }
+        break;
       } catch { break; }
     }
     return { synced, remaining: items.length - synced };
