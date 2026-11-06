@@ -4,7 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"/>
 <meta name="theme-color" content="#3d2817"/>
-<title>Click and Keep</title>
+<title>Sulyap</title>
 <link rel="manifest" href="/manifest.json"/>
 <meta name="theme-color" content="#3d2817"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
@@ -438,7 +438,7 @@ tailwind.config = {
     <div class="w-9 h-9 rounded-full bg-primary flex items-center justify-center shrink-0">
       <span class="material-symbols-outlined text-on-primary text-lg icon-fill">photo_camera</span>
     </div>
-    <span class="font-display text-2xl text-primary truncate font-medium" id="brandTitle">Click and Keep</span>
+    <span class="font-display text-2xl text-primary truncate font-medium" id="brandTitle">Sulyap</span>
   </div>
   <div class="flex items-center gap-2 shrink-0">
     <span class="w-2 h-2 bg-success rounded-full blink-dot"></span>
@@ -453,7 +453,7 @@ tailwind.config = {
 <!-- ═══════════════════════════════════════════════ -->
 <!--                 SCREEN: IDLE                   -->
 <!-- ═══════════════════════════════════════════════ -->
-<div class="screen active min-h-screen flex flex-col items-center justify-center py-16 px-6" id="screen-idle">
+<div class="screen active min-h-screen flex flex-col items-center justify-center py-16 px-6 cursor-pointer" id="screen-idle" onclick="goToViewfinder()" role="button" tabindex="0">
   <style>
     #screen-idle.screen.active {
       display: flex !important;
@@ -510,11 +510,28 @@ tailwind.config = {
       font-family: 'JetBrains Mono', monospace;
       font-weight: 700;
       text-align: center;
-      letter-spacing: 0.22em;
-      font-size: 18px;
-      margin: 0;
+      letter-spacing: 0.32em;
+      font-size: 32px;
+      margin: 8px 0 0;
       text-transform: uppercase;
       max-width: 100%;
+    }
+    #screen-idle .r-tap {
+      margin-top: 36px;
+      text-align: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+      animation: tap-pulse 2.4s ease-in-out infinite;
+    }
+    @keyframes tap-pulse {
+      0%, 100% { opacity: 0.55; }
+      50%      { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #screen-idle .r-tap { animation: none; opacity: 0.75; }
     }
     #screen-idle .r-brand .font-script {
       max-width: 100%;
@@ -609,71 +626,12 @@ tailwind.config = {
   </style>
 
   <div class="receipt animate-fade-up">
-    <div class="r-stamp">NO. <span id="idleSessionNoStamp">00042</span></div>
-
-    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.5); text-transform:uppercase;">
-      ================================
-    </div>
-    <h1 class="r-brand" id="idleBrand">Click<br/>and Keep</h1>
+    <h1 class="r-brand" id="idleBrand">Sulyap</h1>
     <div class="r-sub" id="idleSubtitle">Est. 2026 · Vol. 01</div>
-    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.5); text-transform:uppercase; margin-top:4px;">
-      ================================
-    </div>
-
-    <div style="margin-top:18px;">
-      <div class="r-row"><span class="k">No.</span><span class="v" id="idleSessionNo">00042</span></div>
-      <div class="r-row"><span class="k">Date</span><span class="v" id="idleDate">—</span></div>
-      <div class="r-row"><span class="k">Time</span><span class="v" id="idleTime">—</span></div>
-      <div class="r-row"><span class="k">Status</span><span class="v"><span class="r-dot"></span>READY</span></div>
-    </div>
-
-    <hr class="r-rule"/>
-    <div style="text-align:center; font-size:10px; letter-spacing:0.3em; color:rgba(23,19,16,0.55);">
-      — SESSION —
-    </div>
-    <hr class="r-rule"/>
-
-    <div class="r-row" style="margin-top:4px;"><span class="v" style="font-size:12px;">1 &nbsp;Photo Capture</span><span class="v" style="font-size:11px; color:rgba(23,19,16,0.55);">b&amp;w dither</span></div>
-    <div class="r-row"><span class="v" style="font-size:11px; color:rgba(23,19,16,0.55); padding-left:24px;">receipt print on demand</span></div>
-
-    <hr class="r-rule"/>
-    <div class="r-row"><span class="k" style="font-size:12px;">Total</span><span class="v" style="font-size:16px; font-weight:700;">∞ MEMORY</span></div>
-
-    <button class="r-cta" onclick="goToViewfinder()">
-      &gt;&gt; Press to Begin
-    </button>
-
-    <button class="r-ghost" onclick="requireGalleryAuth(() => { showScreen('gallery'); loadGallery(); })">
-      · view prior sessions ·
-    </button>
+    <div class="r-tap">tap anywhere to begin</div>
   </div>
 
-  <button class="r-settings" onclick="enterSettings()" aria-label="Settings">⚙</button>
-
-  <script>
-    (function() {
-      const dateEl = document.getElementById('idleDate');
-      const timeEl = document.getElementById('idleTime');
-      const noEl = document.getElementById('idleSessionNo');
-      const noStampEl = document.getElementById('idleSessionNoStamp');
-      const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
-      const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
-      function pad(n){ return String(n).padStart(2,'0'); }
-      function tick() {
-        const d = new Date();
-        if (dateEl) dateEl.textContent = `${DAYS[d.getDay()]} ${pad(d.getDate())} ${MONTHS[d.getMonth()]}`;
-        if (timeEl) timeEl.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-      }
-      tick();
-      setInterval(tick, 1000);
-      // Session number: persist across reloads
-      const key = 'rp_session_no';
-      const n = parseInt(localStorage.getItem(key) || '42', 10);
-      const padded = String(n).padStart(5, '0');
-      if (noEl) noEl.textContent = padded;
-      if (noStampEl) noStampEl.textContent = padded;
-    })();
-  </script>
+  <button class="r-settings" onclick="event.stopPropagation(); enterSettings()" aria-label="Settings">⚙</button>
 </div>
 
 
@@ -2822,7 +2780,7 @@ function setActiveSettingsTab(id) {
 
 /* ── Event theme presets ──────────────────── */
 const DEFAULT_THEME_PRESETS = [
-  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Click and Keep',    subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0 },
+  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Sulyap',             subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0 },
   { id: 'wedding',    label: 'Wedding',    icon: '♥', eventName: 'Mr. & Mrs.',         subtitle: 'Forever · Est. 2026',    footer: 'Love is in the air — and on this receipt', border: 1 },
   { id: 'birthday',   label: 'Birthday',   icon: '✺', eventName: 'Happy Birthday',     subtitle: 'One year wiser',          footer: 'Make a wish — then blow it out', border: 0 },
   { id: 'babyshower', label: 'Baby Shower',icon: '✿', eventName: 'Oh Baby!',           subtitle: 'A sprinkle of joy',       footer: 'Love & little footprints', border: 1 },
@@ -4148,7 +4106,7 @@ async function loadSettings() {
 }
 
 function applyBranding(s) {
-  const name = (s.eventName || 'Click and Keep').trim();
+  const name = (s.eventName || 'Sulyap').trim();
   document.getElementById('brandTitle').textContent = name;
   // Idle hero: first word in script font, remaining word(s) on a second line in display serif.
   const escape = (t) => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -4175,7 +4133,7 @@ async function saveSettings() {
   try {
     const frameVal = document.getElementById('borderToggle').value;
     const body = {
-      eventName: document.getElementById('eventName').value.trim() || 'Click and Keep',
+      eventName: document.getElementById('eventName').value.trim() || 'Sulyap',
       subtitle: document.getElementById('subtitle').value.trim(),
       footer: document.getElementById('footer').value.trim() || 'Thank you!',
       countdown: Number(document.getElementById('countdown').value),

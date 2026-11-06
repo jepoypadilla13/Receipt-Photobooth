@@ -4,7 +4,7 @@ const path = require('path');
 const SETTINGS_PATH = process.env.SETTINGS_PATH || path.join(__dirname, '..', 'settings.json');
 
 const defaults = {
-  eventName: 'Click and Keep',
+  eventName: 'Sulyap',
   subtitle: 'Snap it · Keep it',
   footer: 'Thanks for the memory',
   stripCount: 1,
