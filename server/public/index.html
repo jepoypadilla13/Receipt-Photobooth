@@ -400,9 +400,10 @@ tailwind.config = {
   .btn-ghost:active { transform: scale(0.97); }
 
   /* Capture is-capturing lock */
-  .is-capturing button:not(#captureBtn):not(#retakeOverlay button), .is-capturing input:not(#retakeOverlay input), .is-capturing select { pointer-events: none; opacity: 0.5; }
+  .is-capturing button:not(#captureBtn):not(#retakeOverlay button):not(#reviewOverlay button), .is-capturing input:not(#retakeOverlay input), .is-capturing select { pointer-events: none; opacity: 0.5; }
   .is-capturing #captureBtn { opacity: 1; }
   .is-capturing #retakeOverlay button { pointer-events: auto !important; opacity: 1 !important; }
+  .is-capturing #reviewOverlay button { pointer-events: auto !important; opacity: 1 !important; }
 
   /* Mode pill */
   .mode-pill {
