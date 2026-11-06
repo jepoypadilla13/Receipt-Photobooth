@@ -271,6 +271,9 @@
   /* ─────────── IndexedDB cache ─────────── */
   const DB_NAME = 'photobooth';
   const DB_VERSION = 1;
+  // Hard cap so a long network outage can't balloon IDB. At ~100 KB per JPEG
+  // this bounds queue storage to ~50 MB. Oldest-first eviction.
+  const QUEUE_CAP = 500;
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -354,6 +357,11 @@
 
   async function enqueueUpload(kind, blobs) {
     // kind: 'single' | 'strip' | 'grid'
+    const existing = await queueList();
+    if (existing.length >= QUEUE_CAP) {
+      const overflow = existing.length - QUEUE_CAP + 1;
+      for (let i = 0; i < overflow; i++) await queueRemove(existing[i].id);
+    }
     return queueAdd({ kind, blobs: Array.isArray(blobs) ? blobs : [blobs], ts: Date.now() });
   }
 
