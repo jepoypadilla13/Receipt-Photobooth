@@ -19,6 +19,8 @@ const defaults = {
   usbProductId: 0,
   copies: 1,
   autoPrint: false,
+  templateMode: 'open',        // 'open' = customer picks per session; 'locked' = use activeTemplateId
+  activeTemplateId: 'default', // only honoured when templateMode === 'locked'
 };
 
 if (!fs.existsSync(SETTINGS_PATH)) {

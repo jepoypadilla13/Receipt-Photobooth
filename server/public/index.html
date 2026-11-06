@@ -942,6 +942,125 @@ tailwind.config = {
 
 
 <!-- ═══════════════════════════════════════════════ -->
+<!--              SCREEN: TEMPLATE (per-session)    -->
+<!-- ═══════════════════════════════════════════════ -->
+<div class="screen min-h-screen" id="screen-template">
+  <style>
+    #screen-template.screen.active { display: flex !important; }
+    #screen-template {
+      flex-direction: column;
+      align-items: center;
+      padding: 56px 24px 32px;
+      gap: 24px;
+    }
+    #screen-template .tpl-wrap {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      flex: 1;
+    }
+    #screen-template .tpl-head { text-align: center; }
+    #screen-template .tpl-eyebrow {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+    }
+    #screen-template .tpl-title {
+      font-family: 'Fraunces', serif;
+      font-size: clamp(2rem, 5vw, 2.8rem);
+      font-weight: 500;
+      color: #171310;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+      margin-top: 10px;
+    }
+    #screen-template .tpl-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 760px) { #screen-template .tpl-grid { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 460px) { #screen-template .tpl-grid { grid-template-columns: 1fr; } }
+    #screen-template .tpl-tile {
+      background: #fdfaf2;
+      border: 2px solid rgba(23,19,16,0.12);
+      border-radius: 14px;
+      padding: 22px 16px;
+      cursor: pointer;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      #screen-template .tpl-tile:hover {
+        transform: translateY(-2px);
+        border-color: #171310;
+        box-shadow: 0 10px 24px -14px rgba(23,19,16,0.4);
+      }
+    }
+    #screen-template .tpl-tile:active { transform: scale(0.97); }
+    #screen-template .tpl-icon {
+      font-size: 32px;
+      color: #171310;
+      line-height: 1;
+      margin-bottom: 6px;
+    }
+    #screen-template .tpl-label {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.55);
+    }
+    #screen-template .tpl-event {
+      font-family: 'Fraunces', serif;
+      font-size: 18px;
+      color: #171310;
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+    #screen-template .tpl-sub {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(23,19,16,0.45);
+    }
+    #screen-template .tpl-back {
+      background: transparent;
+      border: 0;
+      color: rgba(23,19,16,0.6);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 0.3em;
+      text-transform: uppercase;
+      cursor: pointer;
+      padding: 10px 20px;
+    }
+    #screen-template .tpl-back:hover { color: #171310; }
+  </style>
+
+  <div class="tpl-wrap">
+    <div class="tpl-head">
+      <div class="tpl-eyebrow">— CHOOSE A STYLE —</div>
+      <div class="tpl-title">Pick your receipt</div>
+    </div>
+    <div class="tpl-grid" id="templateGrid"></div>
+    <button class="tpl-back" onclick="backFromTemplate()">← Back</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════ -->
 <!--              SCREEN: VIEWFINDER                -->
 <!-- ═══════════════════════════════════════════════ -->
 <div class="screen min-h-screen" id="screen-viewfinder">
@@ -2067,6 +2186,28 @@ tailwind.config = {
 
         <section id="sec-themes" class="settings-section flex flex-col gap-4">
           <div class="settings-section-head">Themes</div>
+
+          <div class="bg-cream-200/50 border border-outline rounded-xl p-4 flex flex-col gap-3">
+            <div>
+              <div class="text-sm font-medium text-ink">Per-session template picker</div>
+              <p class="text-xs text-secondary mt-1">Open mode lets each customer pick a template after choosing a layout. Locked mode skips the picker and uses one template for every session — good for events.</p>
+            </div>
+            <div class="flex gap-2 flex-wrap">
+              <label class="flex items-center gap-2 text-sm">
+                <input type="radio" name="templateMode" value="open" id="templateModeOpen"/>
+                <span>Open (customer picks)</span>
+              </label>
+              <label class="flex items-center gap-2 text-sm">
+                <input type="radio" name="templateMode" value="locked" id="templateModeLocked"/>
+                <span>Locked (one template)</span>
+              </label>
+            </div>
+            <div id="lockedTemplateRow" class="flex items-center gap-2" style="display:none;">
+              <label for="activeTemplateId" class="text-xs uppercase tracking-wider text-secondary">Active template</label>
+              <select id="activeTemplateId" class="flex-1 bg-cream-100 border border-outline rounded-lg px-3 py-2 text-sm"></select>
+            </div>
+          </div>
+
           <p class="text-xs text-secondary">Customise the quick themes shown in the Brand tab. Edits save automatically.</p>
           <div id="themeEditorList" class="flex flex-col gap-4"></div>
           <button type="button" class="btn-secondary text-xs mt-2" style="padding:10px 14px" onclick="resetThemesToDefaults()">
@@ -2432,7 +2573,20 @@ const STATE = {
   lastQrDataUrl: '',
   lastEscpos: '',         // base64 ESC/POS bytes from last upload
   lastPrintedId: null,    // marks an id as already printed
+  sessionTemplate: null,  // preset object chosen for this session; null = no override
 };
+
+function applySessionTemplate(s) {
+  if (!STATE.sessionTemplate) return s;
+  // Force defaultTemplate() to fire so the overridden event text shows through.
+  return {
+    ...s,
+    eventName: STATE.sessionTemplate.eventName,
+    subtitle: STATE.sessionTemplate.subtitle,
+    footer: STATE.sessionTemplate.footer,
+    template: [],
+  };
+}
 
 /* ════════════════════════════════════════════
    BLUETOOTH THERMAL PRINTER (Web Bluetooth API)
@@ -2978,7 +3132,41 @@ function goToViewfinder() {
 
 function pickMode(mode) {
   setMode(mode);
+  const tplMode = SETTINGS_CACHE.templateMode || 'open';
+  if (tplMode === 'locked') {
+    const id = SETTINGS_CACHE.activeTemplateId || 'default';
+    STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === id) || null;
+    showScreen('viewfinder');
+  } else {
+    renderTemplateCards();
+    showScreen('template');
+  }
+}
+
+function pickTemplate(id) {
+  STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === id) || null;
   showScreen('viewfinder');
+}
+
+function backFromTemplate() {
+  STATE.sessionTemplate = null;
+  showScreen('mode');
+}
+
+function renderTemplateCards() {
+  const grid = document.getElementById('templateGrid');
+  if (!grid) return;
+  const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
+    ? THEME_PRESETS
+    : DEFAULT_THEME_PRESETS;
+  grid.innerHTML = presets.map(t => `
+    <button type="button" class="tpl-tile" onclick="pickTemplate('${t.id}')">
+      <span class="tpl-icon">${t.icon}</span>
+      <span class="tpl-label">${escapeHtml(t.label)}</span>
+      <span class="tpl-event">${escapeHtml(t.eventName)}</span>
+      <span class="tpl-sub">${escapeHtml(t.subtitle)}</span>
+    </button>
+  `).join('');
 }
 
 function selectModeTile(mode) {
@@ -3010,6 +3198,7 @@ function resetToIdle() {
   clearPrintTimer();
   disarmIdleTimeout();
   STATE.previousScreen = null;
+  STATE.sessionTemplate = null;
   showScreen('idle');
 }
 
@@ -3839,7 +4028,7 @@ async function uploadSingle(blob) {
   const renderTask = (async () => {
     try {
       const cached = (await PhotoboothOffline.getCachedSettings()) || {};
-      const merged = { ...cached, ...SETTINGS_CACHE };
+      const merged = applySessionTemplate({ ...cached, ...SETTINGS_CACHE });
       const logoBlob = await PhotoboothOffline.getCachedLogo();
       const bytes = await PhotoboothOffline.buildReceipt(blob, merged, logoBlob);
       STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
@@ -3894,7 +4083,7 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
 
   // Build composite locally so the preview screen has something to show
   const cached = (await PhotoboothOffline.getCachedSettings()) || {};
-  const merged = { ...cached, ...SETTINGS_CACHE };
+  const merged = applySessionTemplate({ ...cached, ...SETTINGS_CACHE });
   let compositeBlob, localUrl = '';
   try {
     compositeBlob = mode === 'grid'
@@ -4492,7 +4681,35 @@ async function loadSettings() {
     renderBlockList();
     refreshLogoStatus();
     applyBranding(s);
+    renderTemplateModeControls(s);
   } catch (e) { console.error('Failed to apply settings', e); }
+}
+
+function renderTemplateModeControls(s) {
+  const mode = (s.templateMode === 'locked') ? 'locked' : 'open';
+  const openEl = document.getElementById('templateModeOpen');
+  const lockedEl = document.getElementById('templateModeLocked');
+  if (openEl) openEl.checked = mode === 'open';
+  if (lockedEl) lockedEl.checked = mode === 'locked';
+  const sel = document.getElementById('activeTemplateId');
+  const row = document.getElementById('lockedTemplateRow');
+  if (sel) {
+    const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
+      ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
+    sel.innerHTML = presets.map(t =>
+      `<option value="${t.id}">${escapeHtml(t.label)} — ${escapeHtml(t.eventName)}</option>`
+    ).join('');
+    sel.value = s.activeTemplateId || 'default';
+  }
+  if (row) row.style.display = mode === 'locked' ? '' : 'none';
+  if (openEl && !openEl.__wired) {
+    openEl.addEventListener('change', () => { if (row) row.style.display = 'none'; });
+    openEl.__wired = true;
+  }
+  if (lockedEl && !lockedEl.__wired) {
+    lockedEl.addEventListener('change', () => { if (row) row.style.display = ''; });
+    lockedEl.__wired = true;
+  }
 }
 
 function applyBranding(s) {
@@ -4538,6 +4755,8 @@ async function saveSettings() {
       autoPrint: document.getElementById('autoPrint').value === 'true',
       paperWidth: SETTINGS_CACHE.paperWidth || 576,
       template: TEMPLATE_DRAFT,
+      templateMode: (document.getElementById('templateModeLocked')?.checked ? 'locked' : 'open'),
+      activeTemplateId: document.getElementById('activeTemplateId')?.value || 'default',
     };
     SETTINGS_CACHE = { ...SETTINGS_CACHE, ...body };
     const res = await fetch('/api/settings', {

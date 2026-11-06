@@ -6,6 +6,7 @@ const router = express.Router();
 const CONNECTION_MODES = new Set(['bluetooth', 'wifi', 'usb', 'none']);
 const FRAME_TYPES = new Set(['none', 'classic', 'polaroid']);
 const MODES = new Set(['single', 'strip', 'grid']);
+const TEMPLATE_MODES = new Set(['open', 'locked']);
 
 function str(max = 200) {
   return v => (typeof v === 'string' && v.length <= max) ? v : undefined;
@@ -48,6 +49,8 @@ const VALIDATORS = {
   template: templateArr,
   usbVendorId: int(0, 0xffff),
   usbProductId: int(0, 0xffff),
+  templateMode: oneOf(TEMPLATE_MODES),
+  activeTemplateId: str(64),
 };
 
 router.get('/', (req, res) => {
