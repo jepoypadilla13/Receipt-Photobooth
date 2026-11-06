@@ -1188,29 +1188,39 @@ tailwind.config = {
     }
     #reviewOverlay .review-cell:active { transform: scale(0.96); }
     @media (hover: hover) and (pointer: fine) {
-      #reviewOverlay .review-cell:hover { border-color: rgba(255,255,255,0.75); }
+      #reviewOverlay .review-cell:hover { border-color: rgba(255,255,255,0.55); }
     }
-    #reviewOverlay .review-retake {
+    #reviewOverlay .review-cell.selected {
+      border-color: #fdfaf2;
+      box-shadow: 0 0 0 3px rgba(253,250,242,0.25);
+    }
+    #reviewOverlay .review-cell.selected img { opacity: 0.55; }
+    #reviewOverlay .review-check {
       position: absolute;
-      inset: 0;
+      top: 8px;
+      right: 8px;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      background: rgba(23,19,16,0.55);
+      border: 2px solid rgba(255,255,255,0.6);
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 4px;
-      background: rgba(23,19,16,0.55);
-      color: #fdfaf2;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      opacity: 0;
-      transition: opacity 150ms ease;
-      pointer-events: none;
+      transition: background 150ms ease, border-color 150ms ease;
     }
-    #reviewOverlay .review-cell:hover .review-retake,
-    #reviewOverlay .review-cell:active .review-retake { opacity: 1; }
-    #reviewOverlay .review-retake .material-symbols-outlined { font-size: 22px; }
+    #reviewOverlay .review-check .material-symbols-outlined {
+      font-size: 18px;
+      color: transparent;
+      transition: color 150ms ease;
+    }
+    #reviewOverlay .review-cell.selected .review-check {
+      background: #fdfaf2;
+      border-color: #fdfaf2;
+    }
+    #reviewOverlay .review-cell.selected .review-check .material-symbols-outlined {
+      color: #171310;
+    }
     #reviewOverlay .review-confirm {
       display: inline-flex;
       align-items: center;
@@ -1324,13 +1334,13 @@ tailwind.config = {
 
   <canvas id="captureCanvas" class="hidden"></canvas>
 
-  <!-- Review overlay: tap a shot to retake, confirm to print -->
+  <!-- Review overlay: tap to select, confirm to retake or print -->
   <div id="reviewOverlay" class="hidden">
     <div class="review-inner">
       <div class="review-title">Review your shots</div>
-      <div class="review-sub">Tap any photo to retake it</div>
+      <div class="review-sub" id="reviewSub">Tap any photo to retake it</div>
       <div class="review-grid" id="reviewGrid"></div>
-      <button type="button" class="review-confirm" id="reviewConfirmBtn" onclick="confirmReview()">
+      <button type="button" class="review-confirm" id="reviewConfirmBtn" data-mode="confirm" onclick="handleReviewConfirmClick()">
         <span class="material-symbols-outlined">check</span>
         Looks good · Print
       </button>
@@ -3653,6 +3663,7 @@ async function captureGrid() {
 let reviewBlobsRef = null;
 let reviewBlobUrls = [];
 let reviewResolver = null;
+let reviewSelected = new Set();
 
 function renderReview() {
   const grid = document.getElementById('reviewGrid');
@@ -3666,46 +3677,91 @@ function renderReview() {
     reviewBlobUrls.push(url);
     const cell = document.createElement('button');
     cell.type = 'button';
-    cell.className = 'review-cell';
-    cell.setAttribute('aria-label', `Retake shot ${i + 1}`);
-    cell.onclick = () => retakeShot(i);
+    cell.className = 'review-cell' + (reviewSelected.has(i) ? ' selected' : '');
+    cell.setAttribute('aria-pressed', reviewSelected.has(i) ? 'true' : 'false');
+    cell.setAttribute('aria-label', `Select shot ${i + 1} for retake`);
+    cell.onclick = () => toggleReviewSelection(i);
     const img = document.createElement('img');
     img.src = url;
     img.alt = `shot ${i + 1}`;
-    const overlay = document.createElement('span');
-    overlay.className = 'review-retake';
-    overlay.innerHTML = '<span class="material-symbols-outlined">refresh</span>Retake';
+    const mark = document.createElement('span');
+    mark.className = 'review-check';
+    mark.innerHTML = '<span class="material-symbols-outlined">check</span>';
     cell.appendChild(img);
-    cell.appendChild(overlay);
+    cell.appendChild(mark);
     grid.appendChild(cell);
   });
+  updateReviewConfirm();
+}
+
+function updateReviewConfirm() {
+  const btn = document.getElementById('reviewConfirmBtn');
+  const sub = document.getElementById('reviewSub');
+  const n = reviewSelected.size;
+  if (n === 0) {
+    btn.dataset.mode = 'confirm';
+    btn.innerHTML = '<span class="material-symbols-outlined">check</span>Looks good · Print';
+    sub.textContent = 'Tap any photo to retake it';
+  } else {
+    btn.dataset.mode = 'retake';
+    btn.innerHTML = `<span class="material-symbols-outlined">refresh</span>Retake ${n} shot${n > 1 ? 's' : ''}`;
+    sub.textContent = `${n} selected · tap again to deselect`;
+  }
+}
+
+function toggleReviewSelection(i) {
+  if (reviewSelected.has(i)) reviewSelected.delete(i);
+  else reviewSelected.add(i);
+  const grid = document.getElementById('reviewGrid');
+  const cell = grid.children[i];
+  if (cell) {
+    cell.classList.toggle('selected', reviewSelected.has(i));
+    cell.setAttribute('aria-pressed', reviewSelected.has(i) ? 'true' : 'false');
+  }
+  updateReviewConfirm();
+}
+
+function handleReviewConfirmClick() {
+  const btn = document.getElementById('reviewConfirmBtn');
+  if (btn.dataset.mode === 'retake') retakeSelected();
+  else confirmReview();
 }
 
 function reviewShots(blobs) {
   reviewBlobsRef = blobs;
+  reviewSelected = new Set();
   return new Promise(resolve => {
     reviewResolver = resolve;
     renderReview();
-    const overlay = document.getElementById('reviewOverlay');
-    overlay.classList.remove('hidden');
+    document.getElementById('reviewOverlay').classList.remove('hidden');
     document.getElementById('reviewConfirmBtn').disabled = false;
   });
 }
 
-async function retakeShot(i) {
+async function retakeSelected() {
+  const indices = Array.from(reviewSelected).sort((a, b) => a - b);
+  if (!indices.length) return;
   const overlay = document.getElementById('reviewOverlay');
   const confirmBtn = document.getElementById('reviewConfirmBtn');
   confirmBtn.disabled = true;
   overlay.classList.add('hidden');
   const seconds = Number(document.getElementById('countdown').value) || 3;
   try {
-    await countdown(seconds, `Retake shot ${i + 1}`);
-    await flash();
-    const newBlob = await captureFrame();
-    reviewBlobsRef[i] = newBlob;
+    for (let k = 0; k < indices.length; k++) {
+      const i = indices[k];
+      const label = indices.length > 1
+        ? `Retake ${k + 1} of ${indices.length} · shot ${i + 1}`
+        : `Retake shot ${i + 1}`;
+      await countdown(seconds, label);
+      await flash();
+      const newBlob = await captureFrame();
+      reviewBlobsRef[i] = newBlob;
+      if (k < indices.length - 1) await sleep(500);
+    }
   } catch (e) {
     setStatus('Retake failed: ' + e.message, true);
   }
+  reviewSelected = new Set();
   renderReview();
   overlay.classList.remove('hidden');
   confirmBtn.disabled = false;
@@ -3717,6 +3773,7 @@ function confirmReview() {
   for (const u of reviewBlobUrls) URL.revokeObjectURL(u);
   reviewBlobUrls = [];
   reviewBlobsRef = null;
+  reviewSelected = new Set();
   if (reviewResolver) { const r = reviewResolver; reviewResolver = null; r(); }
 }
 
@@ -3726,6 +3783,7 @@ function cancelReview() {
   for (const u of reviewBlobUrls) URL.revokeObjectURL(u);
   reviewBlobUrls = [];
   reviewBlobsRef = null;
+  reviewSelected = new Set();
   if (reviewResolver) { const r = reviewResolver; reviewResolver = null; r('cancelled'); }
 }
 
