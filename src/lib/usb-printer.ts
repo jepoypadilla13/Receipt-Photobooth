@@ -12,8 +12,8 @@ export type UsbDevice = IUSBPrinter;
 // head accumulates heat and prints darker than the (chunked) BLE path. The
 // printer we tested ignores ESC/POS density commands, so throttling the data
 // rate is the only knob that works. Lighter prints = larger delay / smaller chunks.
-const USB_CHUNK_SIZE = 512;
-const USB_CHUNK_DELAY_MS = 20;
+const USB_CHUNK_SIZE = 1024;
+const USB_CHUNK_DELAY_MS = 5;
 
 const delay = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 

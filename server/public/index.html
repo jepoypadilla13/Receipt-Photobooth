@@ -57,7 +57,7 @@
     });
   }
 </script>
-<script src="/offline.js" defer></script>
+<script src="/offline.js?v=2" defer></script>
 <style>
   #syncBadge { transition: opacity .2s; }
   #syncBadge.hidden { display: none; }
@@ -327,6 +327,46 @@ tailwind.config = {
     .pulse-soft { animation: pulse-soft 2.5s ease-in-out infinite; }
   }
   .animate-receipt { animation: receipt-out 1.6s cubic-bezier(0.19, 1, 0.22, 1) forwards; }
+
+  /* Constrain the printing-preview photo so a tall composite (strip)
+     doesn't push buttons off-screen. Avoid :has() for older WebView support. */
+  .printing-receipt-body > div { min-height: 0; }
+  .printing-receipt-body img { max-height: 100%; max-width: 100%; width: auto; object-fit: contain; display: block; margin: 0 auto; }
+
+  /* Preparing state: a thin scan line sweeps top→bottom across the receipt
+     preview while the dither pipeline runs. Uses percentage `top` so it
+     works regardless of content height. */
+  #printingReceipt.is-preparing { position: relative; }
+  #printingReceipt.is-preparing::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(255,255,255,0.4);
+    pointer-events: none;
+    z-index: 2;
+    animation: scan-tint 1.6s ease-in-out infinite;
+  }
+  #printingReceipt.is-preparing::after {
+    content: '';
+    position: absolute;
+    left: 0; right: 0;
+    height: 4px;
+    background: linear-gradient(90deg, transparent, rgba(23,19,16,0.85), transparent);
+    box-shadow: 0 0 12px 2px rgba(23,19,16,0.4);
+    pointer-events: none;
+    z-index: 3;
+    animation: scan-sweep 1.4s cubic-bezier(0.55, 0.1, 0.45, 0.9) infinite;
+  }
+  @keyframes scan-sweep {
+    0%   { top: 0%;    opacity: 0; }
+    10%  { opacity: 1; }
+    90%  { opacity: 1; }
+    100% { top: 100%;  opacity: 0; }
+  }
+  @keyframes scan-tint {
+    0%, 100% { background: rgba(255,255,255,0.3); }
+    50%      { background: rgba(255,255,255,0.5); }
+  }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
@@ -1118,17 +1158,16 @@ tailwind.config = {
     #screen-viewfinder #modeToggleWrap { display: none; }
     #screen-viewfinder #cameraQuickControls { display: none !important; }
 
-    /* ─── Fullscreen camera ─── */
+    /* ─── Viewfinder with margin + ring-light blank space ─── */
     #screen-viewfinder.screen.active {
       display: block !important;
       position: fixed;
       inset: 0;
       padding: 0;
       gap: 0;
-      background: #000;
+      background: #ffffff;
       z-index: 30;
     }
-    /* Hide the app's top bar while the camera is up */
     body:has(#screen-viewfinder.screen.active) header.app-bar { display: none !important; }
 
     #screen-viewfinder .vf-stage {
@@ -1138,29 +1177,35 @@ tailwind.config = {
       width: 100%;
       height: 100%;
       gap: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     #screen-viewfinder #viewfinderContainer {
-      position: absolute !important;
-      inset: 0 !important;
-      width: 100% !important;
-      height: 100% !important;
+      position: relative !important;
+      inset: auto !important;
+      width: calc(100% - 32px) !important;
+      height: calc(100% - 130px) !important;
+      max-width: none !important;
       max-height: none !important;
+      margin: 16px !important;
       aspect-ratio: auto !important;
-      border-radius: 0 !important;
-      box-shadow: none !important;
+      border-radius: 20px !important;
+      overflow: hidden !important;
+      box-shadow: 0 16px 40px rgba(0,0,0,0.12), 0 0 0 1px rgba(23,19,16,0.05) !important;
     }
     #screen-viewfinder #cameraVideo {
       width: 100% !important;
       height: 100% !important;
       object-fit: cover;
     }
-    /* Bottom gradient so controls stay readable on any background */
+    /* Keeps the shutter area a clean white strip. */
     #screen-viewfinder::after {
       content: '';
       position: fixed;
       left: 0; right: 0; bottom: 0;
-      height: 220px;
-      background: linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0));
+      height: 130px;
+      background: #ffffff;
       pointer-events: none;
       z-index: 40;
     }
@@ -1454,6 +1499,92 @@ tailwind.config = {
   <canvas id="captureCanvas" class="hidden"></canvas>
 
   <!-- Review overlay: tap to select, confirm to retake or print -->
+  <div id="processingOverlay" style="display:none;position:fixed;inset:0;background:#ffffff;z-index:300;align-items:center;justify-content:center;">
+    <div class="po-card">
+      <div class="po-head">
+        <span class="po-dash">—</span>
+        <span class="po-brand" id="poBrand">Sulyap</span>
+        <span class="po-dash">—</span>
+      </div>
+      <div class="po-sub">PHOTO BOOTH STUDIO</div>
+      <div class="po-divider"></div>
+      <div class="po-pill"><span class="material-symbols-outlined" style="font-size:16px;">photo_camera</span> <span id="poPillText">CREATING YOUR STRIP</span></div>
+      <div class="po-proof">
+        <div class="po-proof-head">
+          <span id="poProofLabel">SULYAP // PROOF STRIP</span>
+          <span class="po-proof-dots">· · · · · · · ·</span>
+        </div>
+        <div class="po-thumbs" id="poThumbs"></div>
+        <div class="po-proof-foot">
+          <span class="po-proof-marks">· · · · · · · ·</span>
+          <span id="poProofMeta">ISO 200 · DEV 01</span>
+        </div>
+      </div>
+      <div class="po-title" id="poTitle">CREATING YOUR STRIP</div>
+      <div class="po-body" id="poBody">Printing your strip…<br/>Almost ready for you.</div>
+      <div class="po-progress"><div class="po-progress-fill"></div></div>
+      <div class="po-dots-wrap"><span></span><span></span><span></span></div>
+    </div>
+  </div>
+  <style>
+    #processingOverlay .po-card {
+      background:#fff; border:1px solid rgba(23,19,16,0.08); border-radius:18px;
+      box-shadow:0 30px 80px rgba(23,19,16,0.1);
+      padding:24px 28px 28px; width:min(92vw, 420px);
+      display:flex; flex-direction:column; align-items:center; gap:14px;
+    }
+    #processingOverlay .po-head { display:flex; align-items:center; gap:10px;
+      font-family:'JetBrains Mono',monospace; font-size:12px; letter-spacing:0.28em;
+      color:#171310; text-transform:uppercase; }
+    #processingOverlay .po-brand { font-weight:700; }
+    #processingOverlay .po-dash { color:rgba(23,19,16,0.4); }
+    #processingOverlay .po-sub { font-family:'JetBrains Mono',monospace; font-size:10px;
+      letter-spacing:0.3em; color:rgba(23,19,16,0.55); text-transform:uppercase; margin-top:-8px; }
+    #processingOverlay .po-divider { width:100%; height:1px;
+      background-image:linear-gradient(to right, rgba(23,19,16,0.25) 50%, transparent 0);
+      background-size:8px 1px; background-repeat:repeat-x; }
+    #processingOverlay .po-pill { display:inline-flex; align-items:center; gap:8px;
+      padding:8px 18px; border-radius:999px; border:1px solid rgba(23,19,16,0.15);
+      font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:0.2em;
+      color:#171310; text-transform:uppercase; background:#fff; }
+    #processingOverlay .po-proof { width:100%; border:1px solid rgba(23,19,16,0.12);
+      border-radius:10px; padding:10px; background:#fbf7ee; }
+    #processingOverlay .po-proof-head, #processingOverlay .po-proof-foot {
+      display:flex; justify-content:space-between; align-items:center;
+      font-family:'JetBrains Mono',monospace; font-size:8px; letter-spacing:0.2em;
+      color:rgba(23,19,16,0.55); text-transform:uppercase; padding:2px 2px; }
+    #processingOverlay .po-thumbs { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin:6px 0; }
+    #processingOverlay .po-thumbs.cols-4 { grid-template-columns:repeat(2, 1fr); }
+    #processingOverlay .po-thumb { position:relative; aspect-ratio:1/1; background:#eee;
+      border-radius:6px; overflow:hidden; border:1px solid rgba(23,19,16,0.1); }
+    #processingOverlay .po-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+    #processingOverlay .po-thumb-num { position:absolute; right:4px; bottom:4px;
+      background:rgba(23,19,16,0.85); color:#fff; font-family:'JetBrains Mono',monospace;
+      font-size:9px; padding:2px 5px; border-radius:4px; letter-spacing:0.1em; }
+    #processingOverlay .po-title { font-family:'Fraunces',serif; font-weight:700;
+      font-size:22px; letter-spacing:0.08em; text-transform:uppercase; color:#171310;
+      margin-top:6px; }
+    #processingOverlay .po-body { text-align:center; color:rgba(23,19,16,0.65);
+      font-size:14px; line-height:1.5; }
+    #processingOverlay .po-progress { width:70%; height:3px; background:rgba(23,19,16,0.1);
+      border-radius:999px; overflow:hidden; }
+    #processingOverlay .po-progress-fill { width:30%; height:100%; background:#171310;
+      border-radius:999px; animation: po-progress 1.4s ease-in-out infinite; }
+    @keyframes po-progress {
+      0%   { margin-left:-30%; }
+      100% { margin-left:100%; }
+    }
+    #processingOverlay .po-dots-wrap { display:flex; gap:6px; margin-top:2px; }
+    #processingOverlay .po-dots-wrap span { width:6px; height:6px; border-radius:50%;
+      background:rgba(23,19,16,0.3); animation: po-dot 1.2s ease-in-out infinite; }
+    #processingOverlay .po-dots-wrap span:nth-child(2) { animation-delay:0.2s; }
+    #processingOverlay .po-dots-wrap span:nth-child(3) { animation-delay:0.4s; }
+    @keyframes po-dot {
+      0%, 60%, 100% { background:rgba(23,19,16,0.3); transform:scale(1); }
+      30%           { background:rgba(23,19,16,0.9); transform:scale(1.3); }
+    }
+  </style>
+
   <div id="reviewOverlay" class="hidden">
     <div class="review-inner">
       <div class="review-title">Review your shots</div>
@@ -1471,79 +1602,79 @@ tailwind.config = {
 <!-- ═══════════════════════════════════════════════ -->
 <!--              SCREEN: PRINTING                  -->
 <!-- ═══════════════════════════════════════════════ -->
-<div class="screen min-h-screen pt-24 pb-32 px-6" id="screen-printing">
-  <main class="mx-auto mt-4 w-full max-w-[640px] flex flex-col items-center animate-fade-up">
+<div class="screen" id="screen-printing" style="min-height:100svh; display:flex; flex-direction:column; padding:calc(48px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); overflow:hidden;">
+  <main class="mx-auto w-full max-w-[640px] flex flex-col items-center animate-fade-up" style="flex:1; min-height:0; gap:10px;">
 
     <!-- Screen header (Back / Menu) -->
-    <div class="w-full max-w-[480px] flex justify-between items-center mb-2">
-      <button class="w-10 h-10 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
-        <span class="material-symbols-outlined text-xl">arrow_back</span>
+    <div class="w-full max-w-[480px] flex justify-between items-center">
+      <button class="w-9 h-9 rounded-full hover:bg-cream-200 flex items-center justify-center text-secondary transition-colors" onclick="goBack()" aria-label="Back">
+        <span class="material-symbols-outlined text-lg">arrow_back</span>
       </button>
-      <button class="px-3 h-10 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
-        <span class="material-symbols-outlined text-lg">home</span>
+      <button class="px-3 h-9 rounded-full hover:bg-cream-200 flex items-center gap-1.5 text-secondary text-sm transition-colors" onclick="resetToIdle()" aria-label="Menu">
+        <span class="material-symbols-outlined text-base">home</span>
         <span>Menu</span>
       </button>
     </div>
 
-    <!-- Printer slot + animated receipt -->
-    <div class="relative w-full flex flex-col items-center mb-8">
-      <div class="w-64 max-w-[80%] h-3 bg-brown-800 rounded-b-md shadow-soft-sm z-20"></div>
-      <div class="w-56 max-w-[70%] bg-white border border-beige-300 shadow-soft-lg p-3 z-10 overflow-hidden animate-receipt" id="printingReceipt">
-        <div class="flex flex-col font-mono text-ink" id="printingReceiptBody"></div>
+    <!-- Printer slot + animated receipt (receipt fills remaining space) -->
+    <div class="relative w-full flex flex-col items-center" style="flex:1; min-height:0; width:100%;">
+      <div class="w-64 max-w-[80%] h-2 bg-brown-800 rounded-b-md shadow-soft-sm z-20"></div>
+      <div class="bg-white border border-beige-300 shadow-soft-lg px-3 py-2 z-10 overflow-hidden animate-receipt" id="printingReceipt"
+           style="width:min(220px, 55%); flex:1; min-height:0; display:flex; flex-direction:column;">
+        <div class="font-mono text-ink printing-receipt-body" id="printingReceiptBody" style="flex:1; min-height:0; overflow:hidden; display:flex; flex-direction:column; align-items:stretch;"></div>
       </div>
     </div>
 
     <!-- Title -->
-    <div class="text-center mb-7 px-4">
-      <h1 class="font-display text-5xl text-ink mb-3 font-medium" id="printingTitle">Your photo is ready</h1>
-      <p class="text-secondary text-lg" id="printingSubtitle">Hit print, then tap Done for your digital copy.</p>
+    <div class="text-center" style="padding:0 8px;">
+      <h1 class="font-display text-ink font-medium" id="printingTitle" style="font-size:28px; line-height:1.1; margin-bottom:4px;">Your photo is ready</h1>
+      <p class="text-secondary" id="printingSubtitle" style="font-size:13px;">Hit print, then tap Done for your digital copy.</p>
     </div>
 
     <!-- Progress -->
-    <div class="w-full max-w-[480px] mb-7">
-      <div class="flex justify-between text-xs uppercase tracking-widest text-secondary mb-2">
+    <div class="w-full max-w-[480px]">
+      <div class="flex justify-between text-[10px] uppercase tracking-widest text-secondary mb-1">
         <span>Processing</span>
         <span id="progressPct">0%</span>
       </div>
-      <div class="h-1.5 bg-cream-200 rounded-full overflow-hidden">
+      <div class="h-1 bg-cream-200 rounded-full overflow-hidden">
         <div class="h-full bg-primary transition-[width] duration-200 ease-out" id="progressBar" style="width:0%"></div>
       </div>
     </div>
 
-    <!-- QR code (kept in DOM for existing data-flow; shown on screen-qr post-print) -->
     <div class="hidden" id="printQrWrap">
       <img id="printQr" src="" alt="QR Code"/>
     </div>
 
-    <!-- PRINT RECEIPT button (primary action) -->
-    <button class="btn-primary w-full max-w-[480px] mb-3 text-lg" id="printReceiptBtn" onclick="printReceipt()" style="padding: 22px 32px;">
-      <span class="flex items-center justify-center gap-2.5" id="printReceiptBtnContent">
-        <span class="material-symbols-outlined text-xl">print</span>
+    <!-- PRINT RECEIPT button -->
+    <button class="btn-primary w-full max-w-[480px]" id="printReceiptBtn" onclick="printReceipt()" style="padding:14px 24px; font-size:16px;">
+      <span class="flex items-center justify-center gap-2" id="printReceiptBtnContent">
+        <span class="material-symbols-outlined text-lg">print</span>
         Print Receipt
       </span>
     </button>
-    <p class="text-xs text-secondary text-center min-h-[16px] mb-4" id="printerStatusText"></p>
+    <p class="text-xs text-secondary text-center" id="printerStatusText" style="min-height:14px; margin:0;"></p>
 
     <!-- Actions -->
-    <div class="w-full max-w-[480px] grid grid-cols-2 gap-3 mb-6">
-      <button class="btn-secondary text-base" onclick="takeAnother()" style="padding: 16px 16px;">
-        <span class="flex items-center justify-center gap-2">
-          <span class="material-symbols-outlined text-lg">photo_camera</span>
+    <div class="w-full max-w-[480px] grid grid-cols-2 gap-2">
+      <button class="btn-secondary text-sm" onclick="takeAnother()" style="padding:12px 12px;">
+        <span class="flex items-center justify-center gap-1.5">
+          <span class="material-symbols-outlined text-base">photo_camera</span>
           Take Another
         </span>
       </button>
-      <button class="btn-secondary text-base" onclick="finishSession()" style="padding: 16px 16px;">
-        <span class="flex items-center justify-center gap-2">
-          <span class="material-symbols-outlined text-lg">check</span>
+      <button class="btn-secondary text-sm" onclick="finishSession()" style="padding:12px 12px;">
+        <span class="flex items-center justify-center gap-1.5">
+          <span class="material-symbols-outlined text-base">check</span>
           Done
         </span>
       </button>
     </div>
 
     <!-- Countdown footer -->
-    <div class="w-full max-w-[480px] flex items-center gap-3 text-secondary text-sm">
-      <span class="material-symbols-outlined text-lg">schedule</span>
-      Returning to home in <span class="font-medium text-ink" id="printTimerVal">15</span>s
+    <div class="w-full max-w-[480px] flex items-center gap-2 text-secondary text-xs">
+      <span class="material-symbols-outlined text-base">schedule</span>
+      Home in <span class="font-medium text-ink" id="printTimerVal">15</span>s
       <div class="flex-1 h-px bg-outline ml-2 relative overflow-hidden">
         <div class="absolute inset-y-0 left-0 bg-primary transition-[width] duration-1000 ease-linear" id="printTimerBar" style="width:100%"></div>
       </div>
@@ -2125,6 +2256,16 @@ tailwind.config = {
           outline: none;
           transition: border-color 0.15s ease, background 0.15s ease;
         }
+        .theme-ed-preview {
+          background: #fff;
+          border: 1px solid rgba(23,19,16,0.12);
+          border-radius: 8px;
+          padding: 10px 8px;
+          max-height: 200px;
+          overflow: hidden;
+          color: #171310;
+        }
+        .theme-ed-preview img { max-width: 100%; height: 48px; object-fit: cover; }
         .theme-ed-input:focus {
           border-color: #171310;
           background: #ffffff;
@@ -2144,6 +2285,9 @@ tailwind.config = {
           </button>
           <button class="settings-tab" data-target="sec-printer" onclick="scrollToSettingsSection('sec-printer')">
             <span class="material-symbols-outlined">print</span>Printer
+          </button>
+          <button class="settings-tab" data-target="sec-receipt" onclick="scrollToSettingsSection('sec-receipt')">
+            <span class="material-symbols-outlined">receipt_long</span>Receipt
           </button>
           <button class="settings-tab" data-target="sec-security" onclick="scrollToSettingsSection('sec-security')">
             <span class="material-symbols-outlined">lock</span>Security
@@ -2182,6 +2326,7 @@ tailwind.config = {
           <label for="footer" class="block text-sm uppercase tracking-wider text-secondary mb-2">Receipt Footer</label>
           <input class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3.5 focus:outline-none focus:border-primary focus:bg-surface transition-colors" id="footer" placeholder="Thank you for visiting" type="text" autocomplete="off"/>
         </div>
+
         </section>
 
         <section id="sec-themes" class="settings-section flex flex-col gap-4">
@@ -2292,51 +2437,6 @@ tailwind.config = {
           </div>
           <p class="text-xs mt-3 min-h-[16px]" id="printerSettingStatus"></p>
 
-          <div class="mt-5 pt-5 border-t border-outline">
-            <div class="flex justify-between items-baseline mb-2">
-              <label class="text-sm uppercase tracking-wider text-secondary">Receipt Layout</label>
-              <button type="button" class="text-xs text-primary underline" onclick="resetTemplate()">Reset to default</button>
-            </div>
-            <p class="text-xs text-secondary mb-3">Edit what prints on the receipt. The <em>photo</em> block is required.</p>
-
-            <div class="mb-3 flex items-center gap-3">
-              <div class="text-[11px] uppercase tracking-wider text-secondary">Event Logo</div>
-              <span class="text-[11px]" id="logoStatus">none</span>
-              <label class="text-xs text-primary underline cursor-pointer">
-                Upload<input type="file" accept="image/*" class="hidden" id="logoInput" onchange="onLogoUpload(event)"/>
-              </label>
-              <button type="button" class="text-xs text-error underline" id="logoRemoveBtn" onclick="onLogoRemove()" style="display:none">Remove</button>
-            </div>
-
-            <div class="grid grid-cols-[1fr_auto] gap-3 items-start">
-              <div>
-                <div id="blockList" class="flex flex-col gap-2 mb-3"></div>
-                <div class="flex flex-wrap gap-1.5">
-                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('text')">+ Text</button>
-                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('separator')">+ Separator</button>
-                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('feed')">+ Feed</button>
-                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('logo')">+ Logo</button>
-                  <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('photo')">+ Photo</button>
-                </div>
-              </div>
-              <div class="w-32 sticky top-4">
-                <div class="text-[10px] uppercase tracking-wider text-secondary text-center mb-1">Preview</div>
-                <div class="bg-white border border-outline rounded-lg shadow-soft-sm p-2 max-h-[480px] overflow-y-auto" id="templatePreviewWrap">
-                  <div class="font-mono text-ink" id="templatePreviewBody"></div>
-                </div>
-              </div>
-            </div>
-
-            <div class="mt-3 flex gap-2">
-              <button type="button" class="btn-secondary text-xs flex-1" style="padding:10px 12px" onclick="onTestPrintTemplate()">
-                <span class="flex items-center justify-center gap-1.5">
-                  <span class="material-symbols-outlined text-sm">receipt_long</span>
-                  Test print this template
-                </span>
-              </button>
-            </div>
-          </div>
-
           <div class="mt-4 grid grid-cols-2 gap-3">
             <div>
               <label for="copies" class="block text-[11px] uppercase tracking-wider text-secondary mb-1">Copies</label>
@@ -2355,6 +2455,57 @@ tailwind.config = {
         </section>
       </div>
 
+      <section id="sec-receipt" class="settings-section mt-6">
+        <div class="settings-section-head">Receipt Layout</div>
+        <div class="flex justify-between items-baseline mb-2">
+          <p class="text-xs text-secondary">Edit what prints on the receipt. The <em>photo</em> block is required.</p>
+          <button type="button" class="text-xs text-primary underline" onclick="resetTemplate()">Reset to default</button>
+        </div>
+
+        <div class="mb-4">
+          <label for="receiptQuickTheme" class="block text-[11px] uppercase tracking-wider text-secondary mb-1">Quick theme</label>
+          <select class="w-full bg-cream-100 border border-outline rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary focus:bg-surface transition-colors appearance-none" id="receiptQuickTheme" onchange="applyReceiptQuickTheme(this.value)"></select>
+          <p class="text-xs text-secondary mt-2">Rewrites the blocks + event text using the chosen theme's layout.</p>
+        </div>
+
+        <div class="mb-3 flex items-center gap-3">
+          <div class="text-[11px] uppercase tracking-wider text-secondary">Event Logo</div>
+          <span class="text-[11px]" id="logoStatus">none</span>
+          <label class="text-xs text-primary underline cursor-pointer">
+            Upload<input type="file" accept="image/*" class="hidden" id="logoInput" onchange="onLogoUpload(event)"/>
+          </label>
+          <button type="button" class="text-xs text-error underline" id="logoRemoveBtn" onclick="onLogoRemove()" style="display:none">Remove</button>
+        </div>
+
+        <div class="grid grid-cols-[1fr_auto] gap-3 items-start">
+          <div>
+            <div id="blockList" class="flex flex-col gap-2 mb-3"></div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('text')">+ Text</button>
+              <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('separator')">+ Separator</button>
+              <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('feed')">+ Feed</button>
+              <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('logo')">+ Logo</button>
+              <button type="button" class="btn-secondary text-xs" style="padding:8px 12px" onclick="addBlock('photo')">+ Photo</button>
+            </div>
+          </div>
+          <div class="w-32 sticky top-4">
+            <div class="text-[10px] uppercase tracking-wider text-secondary text-center mb-1">Preview</div>
+            <div class="bg-white border border-outline rounded-lg shadow-soft-sm p-2 max-h-[480px] overflow-y-auto" id="templatePreviewWrap">
+              <div class="font-mono text-ink" id="templatePreviewBody"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex gap-2">
+          <button type="button" class="btn-secondary text-xs flex-1" style="padding:10px 12px" onclick="onTestPrintTemplate()">
+            <span class="flex items-center justify-center gap-1.5">
+              <span class="material-symbols-outlined text-sm">receipt_long</span>
+              Test print this template
+            </span>
+          </button>
+        </div>
+      </section>
+
       <section id="sec-security" class="settings-section mt-6">
         <div class="settings-section-head">Security</div>
         <div class="flex items-center justify-between gap-3">
@@ -2366,6 +2517,15 @@ tailwind.config = {
             <button type="button" class="btn-secondary text-xs" style="padding:10px 14px" id="pinSetBtn" onclick="onSetPin()">Set PIN</button>
             <button type="button" class="btn-secondary text-xs text-error" style="padding:10px 14px;display:none" id="pinRemoveBtn" onclick="onRemovePin()">Remove</button>
           </div>
+        </div>
+        <div class="flex items-center justify-between gap-3 mt-6 pt-6 border-t border-outline">
+          <div>
+            <div class="text-sm uppercase tracking-wider text-secondary">Android App</div>
+            <div class="text-xs text-secondary mt-1">
+              Installed: <span id="apkInstalledVersion">—</span> · Latest: <span id="apkLatestVersion">checking…</span>
+            </div>
+          </div>
+          <button type="button" class="btn-secondary text-xs" style="padding:10px 14px" id="apkDownloadBtn" onclick="openApkDownload()">Download APK</button>
         </div>
       </section>
 
@@ -2452,6 +2612,18 @@ tailwind.config = {
       <button class="btn-primary text-sm" style="padding:10px" onclick="submitPinPrompt()">OK</button>
     </div>
   </div>
+</div>
+
+<div id="printerStatusBanner" class="fixed top-0 left-0 right-0 z-[265] hidden items-center gap-3 bg-error text-cream-50 px-4 py-3 shadow-soft-lg">
+  <span class="material-symbols-outlined">error</span>
+  <div class="flex-1 text-sm">
+    <span class="font-semibold">Printer disconnected</span>
+    <span class="opacity-80 ml-1 hidden sm:inline" id="printerStatusBannerDetail"></span>
+  </div>
+  <button class="bg-cream-50 text-error rounded-full px-4 py-1.5 text-sm font-semibold" onclick="tryReconnectPrinter()">Reconnect</button>
+  <button class="opacity-70 hover:opacity-100" onclick="dismissPrinterBanner()" aria-label="Dismiss">
+    <span class="material-symbols-outlined">close</span>
+  </button>
 </div>
 
 <div id="apkUpdateBanner" class="fixed top-0 left-0 right-0 z-[270] hidden items-center gap-3 bg-primary text-on-primary px-4 py-3 shadow-soft-lg">
@@ -2578,13 +2750,14 @@ const STATE = {
 
 function applySessionTemplate(s) {
   if (!STATE.sessionTemplate) return s;
-  // Force defaultTemplate() to fire so the overridden event text shows through.
+  const t = STATE.sessionTemplate;
   return {
     ...s,
-    eventName: STATE.sessionTemplate.eventName,
-    subtitle: STATE.sessionTemplate.subtitle,
-    footer: STATE.sessionTemplate.footer,
-    template: [],
+    eventName: t.eventName,
+    subtitle: t.subtitle,
+    footer: t.footer,
+    // Use the theme's chosen layout for the receipt structure.
+    template: layoutBlocksFor(t),
   };
 }
 
@@ -2694,6 +2867,40 @@ function downloadApkUpdate() {
   }
 }
 
+// Settings → Android App row: open the APK build URL in the system browser
+// (or any browser outside the APK). Works even if the update banner was dismissed.
+function openApkDownload() {
+  const url = window.__latestApkUrl;
+  if (!url) {
+    alert('No APK URL available yet.');
+    return;
+  }
+  if (isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.openUrl) {
+    window.__NATIVE_BRIDGE__.openUrl(url).catch(() => window.open(url, '_blank'));
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+}
+
+async function refreshApkVersionLabels() {
+  const installedEl = document.getElementById('apkInstalledVersion');
+  const latestEl = document.getElementById('apkLatestVersion');
+  if (!installedEl || !latestEl) return;
+  try {
+    if (isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.getAppVersion) {
+      installedEl.textContent = await window.__NATIVE_BRIDGE__.getAppVersion();
+    } else {
+      installedEl.textContent = 'web (no APK)';
+    }
+  } catch { installedEl.textContent = '—'; }
+  try {
+    const r = await fetch('/apk-latest.json', { cache: 'no-store' });
+    const data = await r.json();
+    latestEl.textContent = data.version || '—';
+    if (data.apkUrl) window.__latestApkUrl = data.apkUrl;
+  } catch { latestEl.textContent = '—'; }
+}
+
 function dismissApkUpdate() {
   sessionStorage.setItem('apk_update_dismissed', '1');
   const banner = document.getElementById('apkUpdateBanner');
@@ -2702,10 +2909,101 @@ function dismissApkUpdate() {
 }
 
 // Kick off the check once the page is interactive.
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', checkForApkUpdate);
-} else {
+function initApkChecks() {
   checkForApkUpdate();
+  refreshApkVersionLabels();
+  startPrinterStatusMonitor();
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApkChecks);
+} else {
+  initApkChecks();
+}
+
+// ── Printer disconnect banner ─────────────────────────────────────
+// Polls the current printer transport every 15s on event-day screens.
+// Shows a red banner when disconnection is detected. Operator can tap
+// Reconnect to retry without digging into Settings.
+let printerMonitorTimer = null;
+let printerBannerMutedUntil = 0;
+let printerReconnecting = false;
+
+async function detectPrinterConnected() {
+  const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+  try {
+    if (mode === 'usb' && isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbIsConnected) {
+      return await window.__NATIVE_BRIDGE__.usbIsConnected();
+    }
+    if (mode === 'bluetooth') {
+      if (isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.isConnected) {
+        return await window.__NATIVE_BRIDGE__.isConnected();
+      }
+      return !!(PRINTER && PRINTER.connected);
+    }
+  } catch { return true; } // transient errors — don't nag
+  return true; // unknown mode (wifi/server) — don't claim disconnected
+}
+
+function showPrinterBanner(detail) {
+  if (Date.now() < printerBannerMutedUntil) return;
+  const banner = document.getElementById('printerStatusBanner');
+  if (!banner) return;
+  const d = document.getElementById('printerStatusBannerDetail');
+  if (d) d.textContent = detail || '';
+  banner.classList.remove('hidden');
+  banner.classList.add('flex');
+}
+
+function hidePrinterBanner() {
+  const banner = document.getElementById('printerStatusBanner');
+  if (!banner) return;
+  banner.classList.add('hidden');
+  banner.classList.remove('flex');
+}
+
+function dismissPrinterBanner() {
+  // Mute for 2 minutes so the operator isn't spammed while mid-fix.
+  printerBannerMutedUntil = Date.now() + 2 * 60 * 1000;
+  hidePrinterBanner();
+}
+
+async function tryReconnectPrinter() {
+  if (printerReconnecting) return;
+  printerReconnecting = true;
+  const banner = document.getElementById('printerStatusBanner');
+  const d = document.getElementById('printerStatusBannerDetail');
+  if (d) d.textContent = 'reconnecting…';
+  try {
+    const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+    if (mode === 'usb' && isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbConnect) {
+      const vid = Number(SETTINGS_CACHE.usbVendorId) || 0;
+      const pid = Number(SETTINGS_CACHE.usbProductId) || 0;
+      if (!vid || !pid) throw new Error('No USB device saved — open Settings → Printer.');
+      await window.__NATIVE_BRIDGE__.usbConnect(vid, pid);
+    } else if (mode === 'bluetooth') {
+      await bluetoothConnect();
+    }
+    hidePrinterBanner();
+  } catch (err) {
+    if (d) d.textContent = (err && err.message) ? err.message : String(err);
+  } finally {
+    printerReconnecting = false;
+  }
+}
+
+function startPrinterStatusMonitor() {
+  if (printerMonitorTimer) return;
+  const tick = async () => {
+    // Only nag on event-day screens, not Settings/Gallery/Idle.
+    const active = document.querySelector('.screen.active')?.id || '';
+    const eventScreen = active === 'screen-viewfinder' || active === 'screen-printing' || active === 'screen-review';
+    if (!eventScreen) { hidePrinterBanner(); return; }
+    const connected = await detectPrinterConnected();
+    if (connected) hidePrinterBanner();
+    else showPrinterBanner('tap Reconnect to retry');
+  };
+  printerMonitorTimer = setInterval(tick, 15000);
+  setTimeout(tick, 2000); // first check shortly after load
 }
 
 async function bluetoothConnect() {
@@ -2803,6 +3101,40 @@ async function bluetoothSendBytes(bytes) {
   }
 }
 
+// Send pre-built ESC/POS bytes to the server OR the native USB bridge.
+// In the APK (WebView wrapper), USB mode must talk to the native printer plugin
+// because /api/print on the Mac server can't reach a printer plugged into the tablet.
+async function sendEscposPrint({ escpos, id, copies }) {
+  const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+  const useBridge = mode === 'usb' && isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbPrintBytes && escpos;
+  if (useBridge) {
+    // Ensure native-side USB printer is connected before printing. If the APK
+    // was reopened or printer was unplugged, the native `connected` state is null.
+    const bridge = window.__NATIVE_BRIDGE__;
+    if (bridge.usbIsConnected) {
+      const already = await bridge.usbIsConnected().catch(() => false);
+      if (!already) {
+        const vid = Number(SETTINGS_CACHE.usbVendorId) || 0;
+        const pid = Number(SETTINGS_CACHE.usbProductId) || 0;
+        if (!vid || !pid) throw new Error('No USB printer selected. Open Settings → Printer → USB.');
+        await bridge.usbConnect(vid, pid);
+      }
+    }
+    const n = Math.max(1, Number(copies) || 1);
+    for (let i = 0; i < n; i++) {
+      await window.__NATIVE_BRIDGE__.usbPrintBytes(escpos);
+    }
+    return { ok: true };
+  }
+  const r = await fetch('/api/print', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(id ? { id, copies } : { escpos, copies }),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+
 function base64ToBytes(b64) {
   const bin = atob(b64);
   const arr = new Uint8Array(bin.length);
@@ -2827,16 +3159,32 @@ function updatePrinterUI() {
   const badge = document.getElementById('printerBadge');
   const help = document.getElementById('printerHelp');
   const connectBtn = document.getElementById('connectPrinterBtn');
+  const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
   if (badge && connectBtn) {
-    if (PRINTER.connected) {
+    if (mode === 'usb') {
+      // USB mode is driven by the device picker + sendEscposPrint.
+      // No manual "connect" button; show status, not a BT-specific error.
+      badge.textContent = 'USB mode';
+      badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-cream-200 text-secondary';
+      if (help) help.textContent = isNativeBridgeAvailable()
+        ? 'Pick a USB device below; auto-connects on selection.'
+        : 'Plug the printer into the host running the server.';
+      connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">usb</span>USB</span>';
+    } else if (mode === 'wifi') {
+      badge.textContent = 'Wi-Fi mode';
+      badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-cream-200 text-secondary';
+      if (help) help.textContent = 'Set the printer IP + port below.';
+      connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">wifi</span>Wi-Fi</span>';
+    } else if (PRINTER.connected) {
       badge.textContent = 'Connected';
       badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-success/15 text-success';
-      help.textContent = `Connected to ${PRINTER.name}`;
+      if (help) help.textContent = `Connected to ${PRINTER.name}`;
       connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">link_off</span>Disconnect</span>';
     } else {
-      badge.textContent = isWebBluetoothSupported() ? 'Not Connected' : 'Unavailable';
+      const btAvailable = isWebBluetoothSupported() || isNativeBridgeAvailable();
+      badge.textContent = btAvailable ? 'Not Connected' : 'Unavailable';
       badge.className = 'text-xs font-medium px-2 py-0.5 rounded-full bg-cream-200 text-secondary';
-      help.textContent = isWebBluetoothSupported()
+      if (help) help.textContent = btAvailable
         ? 'Connect a Bluetooth ESC/POS receipt printer (58mm).'
         : 'Web Bluetooth not available on this browser. Use Chrome on desktop or Android.';
       connectBtn.innerHTML = '<span class="flex items-center justify-center gap-1.5"><span class="material-symbols-outlined text-base">bluetooth</span>Connect</span>';
@@ -2860,7 +3208,7 @@ async function onConnectPrinter() {
     status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
     return;
   }
-  if (!isWebBluetoothSupported()) {
+  if (!isWebBluetoothSupported() && !isNativeBridgeAvailable()) {
     status.textContent = 'Bluetooth not available on this browser.';
     status.className = 'text-xs mt-3 min-h-[16px] text-error';
     return;
@@ -2895,12 +3243,7 @@ async function onTestPrintTemplate() {
     const bytes = await PhotoboothOffline.buildReceipt(photoBlob, merged, logoBlob);
     const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
     if (mode === 'wifi' || mode === 'usb') {
-      const r = await fetch('/api/print', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escpos: PhotoboothOffline.bytesToBase64(bytes), copies: 1 }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || r.statusText);
+      await sendEscposPrint({ escpos: PhotoboothOffline.bytesToBase64(bytes), copies: 1 });
     } else {
       if (!PRINTER.connected) await bluetoothConnect();
       await bluetoothSendBytes(bytes);
@@ -2921,12 +3264,7 @@ async function onTestPrint() {
   if (mode === 'wifi' || mode === 'usb') {
     try {
       const escpos = btoa(String.fromCharCode.apply(null, buildTestPayload('PRINTER OK')));
-      const r = await fetch('/api/print', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escpos, copies: 1 }),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || r.statusText);
+      await sendEscposPrint({ escpos, copies: 1 });
       status.textContent = 'Test printed ✓';
       status.className = 'text-xs mt-3 min-h-[16px] text-success';
     } catch (e) {
@@ -2973,15 +3311,11 @@ async function printReceipt() {
     status.textContent = mode === 'usb' ? 'Sending to USB printer…' : `Sending to ${SETTINGS_CACHE.printerIp || 'printer'}…`;
     status.className = 'text-xs text-secondary text-center min-h-[16px] mb-4';
     try {
-      const body = STATE.lastPhotoId
-        ? { id: STATE.lastPhotoId, copies }
-        : { escpos: STATE.lastEscpos, copies };
-      const r = await fetch('/api/print', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || r.statusText);
+      await sendEscposPrint(
+        STATE.lastEscpos
+          ? { escpos: STATE.lastEscpos, copies }
+          : { id: STATE.lastPhotoId, copies }
+      );
       content.innerHTML = '<span class="material-symbols-outlined text-xl">check_circle</span> Printed ✓';
       status.textContent = `Printed ${copies} cop${copies === 1 ? 'y' : 'ies'} successfully.`;
       status.className = 'text-xs text-success text-center min-h-[16px] mb-4';
@@ -3001,7 +3335,7 @@ async function printReceipt() {
 
   // Auto-pair if needed
   if (!PRINTER.connected) {
-    if (!isWebBluetoothSupported()) {
+    if (!isWebBluetoothSupported() && !isNativeBridgeAvailable()) {
       status.textContent = 'Bluetooth not available — use Chrome on desktop or Android.';
       status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
       return;
@@ -3072,7 +3406,7 @@ async function showScreen(name) {
   window.scrollTo(0, 0);
 
   const nav = document.getElementById('bottomNav');
-  if (name === 'idle' || name === 'mode' || name === 'qr') {
+  if (name === 'idle' || name === 'mode' || name === 'qr' || name === 'viewfinder' || name === 'printing' || name === 'template') {
     nav.classList.add('hidden');
   } else {
     nav.classList.remove('hidden');
@@ -3169,6 +3503,11 @@ function renderTemplateCards() {
   `).join('');
 }
 
+// Receipt-block list for a theme preset using its chosen layout.
+function presetToBlocks(t) {
+  return layoutBlocksFor(t);
+}
+
 function selectModeTile(mode) {
   STATE.pendingMode = mode;
   document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => {
@@ -3227,15 +3566,64 @@ function setActiveSettingsTab(id) {
 
 /* ── Event theme presets ──────────────────── */
 const DEFAULT_THEME_PRESETS = [
-  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Sulyap',             subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0 },
-  { id: 'wedding',    label: 'Wedding',    icon: '♥', eventName: 'Mr. & Mrs.',         subtitle: 'Forever · Est. 2026',    footer: 'Love is in the air — and on this receipt', border: 1 },
-  { id: 'birthday',   label: 'Birthday',   icon: '✺', eventName: 'Happy Birthday',     subtitle: 'One year wiser',          footer: 'Make a wish — then blow it out', border: 0 },
-  { id: 'babyshower', label: 'Baby Shower',icon: '✿', eventName: 'Oh Baby!',           subtitle: 'A sprinkle of joy',       footer: 'Love & little footprints', border: 1 },
-  { id: 'cafe',       label: 'Cafe',       icon: '☕', eventName: 'The Cafe',           subtitle: 'Pour · Sip · Stay',       footer: 'Come back soon', border: 0 },
-  { id: 'christmas',  label: 'Christmas',  icon: '❆', eventName: 'Christmas Memories', subtitle: 'Season of warmth',        footer: 'Wishing you joy & cheer', border: 1 },
-  { id: 'halloween',  label: 'Halloween',  icon: '✦', eventName: 'Trick or Click',     subtitle: 'Spooky Season',           footer: 'Thanks for the scares', border: 1 },
-  { id: 'newyear',    label: 'New Year',   icon: '✧', eventName: 'New Year, New Memories', subtitle: 'Est. 2026',           footer: "Here's to another year", border: 0 },
+  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Sulyap',             subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0, layoutId: 'classic' },
+  { id: 'wedding',    label: 'Wedding',    icon: '♥', eventName: 'Mr. & Mrs.',         subtitle: 'Forever · Est. 2026',    footer: 'Love is in the air — and on this receipt', border: 1, layoutId: 'elegant' },
+  { id: 'birthday',   label: 'Birthday',   icon: '✺', eventName: 'Happy Birthday',     subtitle: 'One year wiser',          footer: 'Make a wish — then blow it out', border: 0, layoutId: 'classic' },
+  { id: 'babyshower', label: 'Baby Shower',icon: '✿', eventName: 'Oh Baby!',           subtitle: 'A sprinkle of joy',       footer: 'Love & little footprints', border: 1, layoutId: 'portrait' },
+  { id: 'cafe',       label: 'Cafe',       icon: '☕', eventName: 'The Cafe',           subtitle: 'Pour · Sip · Stay',       footer: 'Come back soon', border: 0, layoutId: 'minimal' },
+  { id: 'christmas',  label: 'Christmas',  icon: '❆', eventName: 'Christmas Memories', subtitle: 'Season of warmth',        footer: 'Wishing you joy & cheer', border: 1, layoutId: 'elegant' },
+  { id: 'halloween',  label: 'Halloween',  icon: '✦', eventName: 'Trick or Click',     subtitle: 'Spooky Season',           footer: 'Thanks for the scares', border: 1, layoutId: 'classic' },
+  { id: 'newyear',    label: 'New Year',   icon: '✧', eventName: 'New Year, New Memories', subtitle: 'Est. 2026',           footer: "Here's to another year", border: 0, layoutId: 'elegant' },
 ];
+
+// Receipt layouts — each returns a block array given a theme preset.
+// Added as a dropdown on each theme so the session template can pick a look.
+const LAYOUT_PRESETS = {
+  classic: (t) => [
+    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
+    { type: 'text', text: t.subtitle,  align: 'center' },
+    { type: 'separator', char: '-' },
+    { type: 'photo' },
+    { type: 'separator', char: '-' },
+    { type: 'text', text: t.footer, align: 'center' },
+    { type: 'feed', lines: 2 },
+  ],
+  minimal: (t) => [
+    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
+    { type: 'photo' },
+    { type: 'text', text: t.footer, align: 'center' },
+    { type: 'feed', lines: 2 },
+  ],
+  portrait: (t) => [
+    { type: 'photo' },
+    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
+    { type: 'text', text: t.subtitle,  align: 'center' },
+    { type: 'feed', lines: 1 },
+    { type: 'text', text: t.footer, align: 'center' },
+    { type: 'feed', lines: 2 },
+  ],
+  elegant: (t) => [
+    { type: 'separator', char: '=' },
+    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
+    { type: 'text', text: t.subtitle,  align: 'center' },
+    { type: 'separator', char: '=' },
+    { type: 'photo' },
+    { type: 'separator', char: '~' },
+    { type: 'text', text: t.footer, align: 'center' },
+    { type: 'feed', lines: 2 },
+  ],
+};
+const LAYOUT_OPTIONS = [
+  { id: 'classic',  label: 'Classic' },
+  { id: 'minimal',  label: 'Minimal' },
+  { id: 'portrait', label: 'Portrait' },
+  { id: 'elegant',  label: 'Elegant' },
+];
+
+function layoutBlocksFor(theme) {
+  const fn = LAYOUT_PRESETS[theme?.layoutId] || LAYOUT_PRESETS.classic;
+  return fn(theme || {});
+}
 
 const THEMES_KEY = 'photobooth_themes_v1';
 
@@ -3262,11 +3650,27 @@ function saveThemePresets(list) {
 
 let THEME_PRESETS = loadThemePresets();
 
+const BRAND_CUSTOM_KEY = 'photobooth_brand_custom_v1';
+
+function loadBrandCustom() {
+  try { return JSON.parse(localStorage.getItem(BRAND_CUSTOM_KEY) || 'null'); }
+  catch { return null; }
+}
+function saveBrandCustom(v) {
+  localStorage.setItem(BRAND_CUSTOM_KEY, JSON.stringify(v));
+}
+
 function renderThemePresets() {
   const row = document.getElementById('themePresetsRow');
   if (!row) return;
   THEME_PRESETS = loadThemePresets();
-  row.innerHTML = THEME_PRESETS.map(t => `
+  const customChip = `
+    <button type="button" class="theme-chip" onclick="applyBrandCustom()">
+      <span class="theme-chip-icon">✎</span>
+      <span class="theme-chip-label">Custom</span>
+    </button>
+  `;
+  row.innerHTML = customChip + THEME_PRESETS.map(t => `
     <button type="button" class="theme-chip" onclick="applyThemePreset('${t.id}')">
       <span class="theme-chip-icon">${t.icon}</span>
       <span class="theme-chip-label">${escapeHtml(t.label)}</span>
@@ -3274,9 +3678,38 @@ function renderThemePresets() {
   `).join('');
 }
 
+function applyBrandCustom() {
+  const saved = loadBrandCustom() || {
+    eventName: SETTINGS_CACHE.eventName || 'Sulyap',
+    subtitle: SETTINGS_CACHE.subtitle || '',
+    footer: SETTINGS_CACHE.footer || '',
+  };
+  document.getElementById('eventName').value = saved.eventName || '';
+  document.getElementById('subtitle').value = saved.subtitle || '';
+  document.getElementById('footer').value = saved.footer || '';
+  document.querySelectorAll('#themePresetsRow .theme-chip').forEach(el => {
+    el.classList.toggle('selected', el.querySelector('.theme-chip-label')?.textContent === 'Custom');
+  });
+  const toast = document.getElementById('saveToast');
+  if (toast) {
+    toast.textContent = `Loaded your custom brand — edit fields, then Save Changes`;
+    toast.className = 'text-sm text-center mt-3 min-h-[20px] text-primary';
+  }
+}
+
 function applyThemePreset(id) {
   const t = THEME_PRESETS.find(x => x.id === id);
   if (!t) return;
+  // Snapshot current field values into the Custom slot before overwriting,
+  // so the operator can come back to their brand after an event.
+  const curName = document.getElementById('eventName').value.trim();
+  if (curName && !THEME_PRESETS.some(p => p.eventName === curName)) {
+    saveBrandCustom({
+      eventName: curName,
+      subtitle: document.getElementById('subtitle').value,
+      footer: document.getElementById('footer').value,
+    });
+  }
   document.getElementById('eventName').value = t.eventName;
   document.getElementById('subtitle').value = t.subtitle;
   document.getElementById('footer').value = t.footer;
@@ -3329,8 +3762,17 @@ function renderThemeEditor() {
         <option value="1" ${t.border===1?'selected':''}>Classic</option>
         <option value="2" ${t.border===2?'selected':''}>Polaroid</option>
       </select>
+      <label class="theme-ed-flabel">Receipt Layout</label>
+      <select class="theme-ed-input" onchange="updateThemeField(${i}, 'layoutId', this.value)">
+        ${LAYOUT_OPTIONS.map(o => `<option value="${o.id}" ${(t.layoutId||'classic')===o.id?'selected':''}>${o.label}</option>`).join('')}
+      </select>
+      <label class="theme-ed-flabel mt-3">Preview</label>
+      <div class="theme-ed-preview font-mono" id="themePreview-${t.id}"></div>
     </div>
   `).join('');
+  THEME_PRESETS.forEach(t => {
+    renderReceiptPreview('themePreview-' + t.id, { blocks: presetToBlocks(t) });
+  });
 }
 
 function updateThemeField(idx, field, value) {
@@ -3338,6 +3780,11 @@ function updateThemeField(idx, field, value) {
   saveThemePresets(THEME_PRESETS);
   // Live update the chip row in Brand tab
   renderThemePresets();
+  // Live update that theme's preview in the editor
+  const t = THEME_PRESETS[idx];
+  if (t && document.getElementById('themePreview-' + t.id)) {
+    renderReceiptPreview('themePreview-' + t.id, { blocks: presetToBlocks(t) });
+  }
 }
 
 function resetThemesToDefaults() {
@@ -3748,8 +4195,8 @@ async function triggerCapture() {
 async function captureSingle() {
   const seconds = Number(document.getElementById('countdown').value) || 3;
   await countdown(seconds, 'Get Ready');
-  await flash();
-  const blob = await captureFrame();
+  // Capture first for zero-perceived-delay; flash plays as confirmation.
+  const [blob] = await Promise.all([captureFrame(), flash()]);
   setStatus('Uploading…');
   await uploadSingle(blob);
 }
@@ -3797,8 +4244,7 @@ async function captureStrip() {
   for (let i = 0; i < 3; i++) {
     document.getElementById(`thumb${i}`).classList.add('active');
     await countdown(seconds, `Shot ${i + 1} of 3`);
-    await flash();
-    const blob = await captureFrame();
+    const [blob] = await Promise.all([captureFrame(), flash()]);
     blobs.push(blob);
     const url = URL.createObjectURL(blob);
     const t = document.getElementById(`thumb${i}`);
@@ -3811,9 +4257,10 @@ async function captureStrip() {
     t.appendChild(thumbImg);
     t.classList.remove('active');
     t.classList.add('done');
-    if (i < 2) await sleep(500);
+    if (i < 2) await sleep(200);
   }
   if (await reviewShots(blobs) === 'cancelled') return;
+  showProcessingOverlay(blobs, 'strip');
   setStatus('Uploading strip…');
   await uploadStrip(blobs);
 }
@@ -3825,8 +4272,7 @@ async function captureGrid() {
   for (let i = 0; i < 4; i++) {
     document.getElementById(`thumb${i}`).classList.add('active');
     await countdown(seconds, `Shot ${i + 1} of 4`);
-    await flash();
-    const blob = await captureFrame();
+    const [blob] = await Promise.all([captureFrame(), flash()]);
     blobs.push(blob);
     const url = URL.createObjectURL(blob);
     const t = document.getElementById(`thumb${i}`);
@@ -3839,9 +4285,10 @@ async function captureGrid() {
     t.appendChild(thumbImg);
     t.classList.remove('active');
     t.classList.add('done');
-    if (i < 3) await sleep(500);
+    if (i < 3) await sleep(200);
   }
   if (await reviewShots(blobs) === 'cancelled') return;
+  showProcessingOverlay(blobs, 'grid');
   setStatus('Uploading grid…');
   await uploadGrid(blobs);
 }
@@ -3966,6 +4413,42 @@ function confirmReview() {
   if (reviewResolver) { const r = reviewResolver; reviewResolver = null; r(); }
 }
 
+let processingThumbUrls = [];
+function showProcessingOverlay(blobs, mode) {
+  const el = document.getElementById('processingOverlay');
+  if (!el) return;
+  const brand = (SETTINGS_CACHE.eventName || 'Sulyap').trim();
+  document.getElementById('poBrand').textContent = brand;
+  document.getElementById('poProofLabel').textContent = brand.toUpperCase() + ' // PROOF ' + (mode === 'grid' ? 'GRID' : 'STRIP');
+  const pillText = mode === 'grid' ? 'CREATING YOUR GRID' : 'CREATING YOUR STRIP';
+  document.getElementById('poPillText').textContent = pillText;
+  document.getElementById('poTitle').textContent = pillText;
+  const bodyEl = document.getElementById('poBody');
+  if (bodyEl) bodyEl.innerHTML = `Printing your ${mode === 'grid' ? 'grid' : 'strip'}…<br/>Almost ready for you.`;
+  const thumbsEl = document.getElementById('poThumbs');
+  thumbsEl.classList.toggle('cols-4', mode === 'grid');
+  for (const u of processingThumbUrls) URL.revokeObjectURL(u);
+  processingThumbUrls = [];
+  thumbsEl.innerHTML = '';
+  (blobs || []).forEach((b, i) => {
+    const url = URL.createObjectURL(b);
+    processingThumbUrls.push(url);
+    const d = document.createElement('div');
+    d.className = 'po-thumb';
+    d.innerHTML = `<img src="${url}" alt=""/><span class="po-thumb-num">#${String(i + 1).padStart(2, '0')}</span>`;
+    thumbsEl.appendChild(d);
+  });
+  el.style.display = 'flex';
+}
+
+function hideProcessingOverlay() {
+  const el = document.getElementById('processingOverlay');
+  if (!el) return;
+  el.style.display = 'none';
+  for (const u of processingThumbUrls) URL.revokeObjectURL(u);
+  processingThumbUrls = [];
+}
+
 function cancelReview() {
   const overlay = document.getElementById('reviewOverlay');
   overlay.classList.add('hidden');
@@ -3994,8 +4477,15 @@ async function countdown(seconds, label) {
 function flash() {
   return new Promise(resolve => {
     const el = document.getElementById('flashEffect');
-    el.style.opacity = '1';
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(resolve, 150); }, 80);
+    // Soft fade-in to 30%, quick fade-out. Resolves early so the caller can
+    // proceed; the fade-out keeps playing in the background.
+    el.style.transition = 'opacity 180ms ease-out';
+    el.style.opacity = '0.30';
+    setTimeout(() => {
+      el.style.transition = 'opacity 320ms ease-out';
+      el.style.opacity = '0';
+      resolve();
+    }, 180);
   });
 }
 
@@ -4032,9 +4522,11 @@ async function uploadSingle(blob) {
       const logoBlob = await PhotoboothOffline.getCachedLogo();
       const bytes = await PhotoboothOffline.buildReceipt(blob, merged, logoBlob);
       STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
+      markReceiptReady();
       if (SETTINGS_CACHE.autoPrint) { try { await printReceipt(); } catch {} }
     } catch (e) {
       setStatus('Render failed: ' + e.message, true);
+      markReceiptReady();
     }
   })();
 
@@ -4101,9 +4593,11 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
       const logoBlob = await PhotoboothOffline.getCachedLogo();
       const bytes = await PhotoboothOffline.buildReceipt(compositeBlob, merged, logoBlob);
       STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
+      markReceiptReady();
       if (SETTINGS_CACHE.autoPrint) { try { await printReceipt(); } catch {} }
     } catch (e) {
       setStatus('Render failed: ' + e.message, true);
+      markReceiptReady();
     }
   })();
 
@@ -4173,12 +4667,42 @@ function showPrintingScreen(photoUrl, qrDataUrl, mode) {
 
   animateProgress();
   showScreen('printing');
-  // Reset the Print Receipt button to a fresh state
+  hideProcessingOverlay();
+  // Receipt starts in "preparing" state while the dither pipeline runs.
+  // uploadSingle/uploadMulti flip this off once STATE.lastEscpos is ready.
   const btn = document.getElementById('printReceiptBtn');
-  if (btn) btn.disabled = false;
-  document.getElementById('printerStatusText').textContent = '';
-  updatePrinterUI();
+  const btnContent = document.getElementById('printReceiptBtnContent');
+  if (btn) btn.disabled = true;
+  if (btnContent) {
+    btnContent.innerHTML = '<span class="material-symbols-outlined text-xl animate-spin">progress_activity</span> Preparing receipt…';
+  }
+  document.getElementById('printerStatusText').textContent = 'Processing photo for print…';
+  receiptEl.classList.add('is-preparing');
+  // Record when we started so markReceiptReady can honour a minimum display
+  // time — on fast CPUs the dither finishes before the motion is even visible.
+  STATE.preparingStartedAt = performance.now();
   startPrintTimer();
+}
+
+function markReceiptReady() {
+  const MIN_PREPARE_MS = 700;
+  const elapsed = performance.now() - (STATE.preparingStartedAt || 0);
+  const delay = Math.max(0, MIN_PREPARE_MS - elapsed);
+  setTimeout(() => {
+    const btn = document.getElementById('printReceiptBtn');
+    const btnContent = document.getElementById('printReceiptBtnContent');
+    if (btn) btn.disabled = false;
+    // Restore "Print Receipt" label — otherwise the button stays stuck
+    // on the spinner from showPrintingScreen's preparing state.
+    if (btnContent) {
+      btnContent.innerHTML = '<span class="material-symbols-outlined text-lg">print</span> Print Receipt';
+    }
+    const status = document.getElementById('printerStatusText');
+    if (status) status.textContent = '';
+    const receiptEl = document.getElementById('printingReceipt');
+    if (receiptEl) receiptEl.classList.remove('is-preparing');
+    updatePrinterUI();
+  }, delay);
 }
 
 function animateProgress() {
@@ -4338,11 +4862,13 @@ function addBlock(type) {
   };
   TEMPLATE_DRAFT.push(defaults[type]);
   renderBlockList();
+  saveCurrentReceiptCustom();
 }
 
 function removeBlock(idx) {
   TEMPLATE_DRAFT.splice(idx, 1);
   renderBlockList();
+  saveCurrentReceiptCustom();
 }
 
 function moveBlock(idx, dir) {
@@ -4352,6 +4878,7 @@ function moveBlock(idx, dir) {
   TEMPLATE_DRAFT[idx] = TEMPLATE_DRAFT[j];
   TEMPLATE_DRAFT[j] = tmp;
   renderBlockList();
+  saveCurrentReceiptCustom();
 }
 
 function updateBlock(idx, patch) {
@@ -4359,6 +4886,7 @@ function updateBlock(idx, patch) {
   // keystroke destroys the focused input, drops characters, and jumps the caret.
   TEMPLATE_DRAFT[idx] = { ...TEMPLATE_DRAFT[idx], ...patch };
   renderTemplatePreview();
+  saveCurrentReceiptCustom();
 }
 
 function blockSummary(b) {
@@ -4611,15 +5139,53 @@ function onUsbDeviceChange(e) {
   SETTINGS_CACHE.usbVendorId = vid;
   SETTINGS_CACHE.usbProductId = pid;
   updateStatusStrip();
+  // In the APK, establish the native USB connection now so the first print works.
+  if (vid && pid && isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbConnect) {
+    const status = document.getElementById('printerSettingStatus');
+    if (status) {
+      status.textContent = 'Connecting USB printer…';
+      status.className = 'text-xs mt-3 min-h-[16px] text-secondary';
+    }
+    window.__NATIVE_BRIDGE__.usbConnect(vid, pid)
+      .then(() => {
+        if (status) {
+          status.textContent = 'USB printer connected ✓';
+          status.className = 'text-xs mt-3 min-h-[16px] text-success';
+        }
+      })
+      .catch((err) => {
+        if (status) {
+          status.textContent = 'USB connect failed: ' + (err && err.message ? err.message : err);
+          status.className = 'text-xs mt-3 min-h-[16px] text-error';
+        }
+      });
+  }
 }
 
 async function refreshUsbDevices() {
   const sel = document.getElementById('usbDeviceSelect');
   sel.innerHTML = '<option value="">loading…</option>';
   try {
-    const r = await fetch('/api/print/usb-devices', { cache: 'no-store' });
-    const data = await r.json();
-    const list = data.devices || [];
+    let list = [];
+    if (isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbList) {
+      // Native USB devices visible to the tablet (not the server's host).
+      // Library returns snake_case fields (vendor_id/product_id/device_name).
+      const devs = await window.__NATIVE_BRIDGE__.usbList();
+      list = (devs || []).map(d => {
+        const vid = Number(d.vendor_id ?? d.vendorId) || 0;
+        const pid = Number(d.product_id ?? d.productId) || 0;
+        return {
+          vendorId: vid, productId: pid,
+          vendorIdHex: '0x' + vid.toString(16).padStart(4, '0'),
+          productIdHex: '0x' + pid.toString(16).padStart(4, '0'),
+          isPrinter: true,
+        };
+      });
+    } else {
+      const r = await fetch('/api/print/usb-devices', { cache: 'no-store' });
+      const data = await r.json();
+      list = data.devices || [];
+    }
     if (!list.length) {
       sel.innerHTML = '<option value="">no USB devices found</option>';
       return;
@@ -4642,6 +5208,9 @@ async function refreshUsbDevices() {
       SETTINGS_CACHE.usbVendorId = preferred.vendorId;
       SETTINGS_CACHE.usbProductId = preferred.productId;
       updateStatusStrip();
+      if (isNativeBridgeAvailable() && window.__NATIVE_BRIDGE__.usbConnect) {
+        window.__NATIVE_BRIDGE__.usbConnect(preferred.vendorId, preferred.productId).catch(() => {});
+      }
     }
   } catch (e) {
     sel.innerHTML = `<option value="">error: ${e.message}</option>`;
@@ -4679,10 +5248,66 @@ async function loadSettings() {
       ? JSON.parse(JSON.stringify(s.template))
       : templateFromCurrentFields();
     renderBlockList();
+    populateReceiptQuickTheme();
     refreshLogoStatus();
     applyBranding(s);
     renderTemplateModeControls(s);
   } catch (e) { console.error('Failed to apply settings', e); }
+}
+
+// Per-theme block customizations live in localStorage so edits persist when
+// the user switches themes and comes back. Shape: { [themeId]: [blocks] }.
+const RECEIPT_CUSTOM_KEY = 'photobooth_receipt_blocks_v1';
+const RECEIPT_CURRENT_THEME_KEY = 'photobooth_receipt_current_theme_v1';
+let RECEIPT_CURRENT_THEME = localStorage.getItem(RECEIPT_CURRENT_THEME_KEY) || 'default';
+
+function loadReceiptCustoms() {
+  try { return JSON.parse(localStorage.getItem(RECEIPT_CUSTOM_KEY) || '{}'); }
+  catch { return {}; }
+}
+
+function saveCurrentReceiptCustom() {
+  const all = loadReceiptCustoms();
+  all[RECEIPT_CURRENT_THEME] = JSON.parse(JSON.stringify(TEMPLATE_DRAFT));
+  localStorage.setItem(RECEIPT_CUSTOM_KEY, JSON.stringify(all));
+}
+
+function populateReceiptQuickTheme() {
+  const sel = document.getElementById('receiptQuickTheme');
+  if (!sel) return;
+  const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
+    ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
+  const customOpt = `<option value="custom">Custom — your own layout</option>`;
+  sel.innerHTML = customOpt + presets.map(t =>
+    `<option value="${t.id}">${escapeHtml(t.label)} — ${escapeHtml(t.eventName)}</option>`
+  ).join('');
+  sel.value = RECEIPT_CURRENT_THEME;
+}
+
+function applyReceiptQuickTheme(themeId) {
+  RECEIPT_CURRENT_THEME = themeId;
+  localStorage.setItem(RECEIPT_CURRENT_THEME_KEY, themeId);
+  const custom = loadReceiptCustoms()[themeId];
+  if (Array.isArray(custom) && custom.length) {
+    TEMPLATE_DRAFT = JSON.parse(JSON.stringify(custom));
+  } else if (themeId === 'custom') {
+    // Fresh Custom slot: start from current brand fields + classic layout.
+    const brand = {
+      eventName: document.getElementById('eventName')?.value || SETTINGS_CACHE.eventName || 'Sulyap',
+      subtitle: document.getElementById('subtitle')?.value || SETTINGS_CACHE.subtitle || '',
+      footer: document.getElementById('footer')?.value || SETTINGS_CACHE.footer || '',
+      layoutId: 'classic',
+    };
+    TEMPLATE_DRAFT = layoutBlocksFor(brand);
+  } else {
+    const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
+      ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
+    const t = presets.find(p => p.id === themeId);
+    if (!t) return;
+    TEMPLATE_DRAFT = layoutBlocksFor(t);
+  }
+  renderBlockList();
+  if (typeof renderTemplatePreview === 'function') renderTemplatePreview();
 }
 
 function renderTemplateModeControls(s) {

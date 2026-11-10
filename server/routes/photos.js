@@ -75,7 +75,7 @@ router.post('/upload', upload.single('photo'), async (req, res) => {
     });
 
     const photoUrl = `/uploads/${filename}`;
-    const qr = await makeQR(`${getBaseUrl(req)}${photoUrl}`);
+    const qr = await makeQR(`${getBaseUrl(req)}/p/${id}`);
 
     res.json({ id, escpos: Buffer.from(escposBytes).toString('base64'), photoUrl, qr });
   } catch (err) {
@@ -129,7 +129,7 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
     });
 
     const stripUrl = `/uploads/${stripFilename}`;
-    const qr = await makeQR(`${getBaseUrl(req)}${stripUrl}`);
+    const qr = await makeQR(`${getBaseUrl(req)}/p/${stripId}`);
 
     res.json({
       id: stripId,
@@ -186,7 +186,7 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
     });
 
     const gridUrl = `/uploads/${gridFilename}`;
-    const qr = await makeQR(`${getBaseUrl(req)}${gridUrl}`);
+    const qr = await makeQR(`${getBaseUrl(req)}/p/${gridId}`);
 
     res.json({
       id: gridId,

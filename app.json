@@ -2,7 +2,11 @@
   "expo": {
     "name": "Receipt Photobooth",
     "slug": "receipt-photobooth",
-    "version": "1.0.0",
+    "version": "1.0.3",
+    "runtimeVersion": "1.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/36f7debb-df4e-4445-ac8b-a9351435c41d"
+    },
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "splash": {
@@ -42,7 +46,7 @@
         }
       ]
     ],
-    "newArchEnabled": false,
+    "newArchEnabled": true,
     "extra": {
       "eas": {
         "projectId": "36f7debb-df4e-4445-ac8b-a9351435c41d"

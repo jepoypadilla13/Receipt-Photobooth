@@ -2,7 +2,7 @@
 // Caches the app shell so the kiosk opens even if Wi-Fi blips.
 // API calls and uploaded media are always network (no offline capture).
 
-const CACHE = 'photobooth-shell-v36';
+const CACHE = 'photobooth-shell-v38';
 const SHELL = [
   '/',
   '/manifest.json',
@@ -30,10 +30,23 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   // Never cache API or uploads — always live.
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) return;
-  // Cache-first for the shell.
+  // Network-first for HTML + JS so code changes propagate without manual cache clears.
+  const isCode = url.pathname === '/' || url.pathname.endsWith('.html') || url.pathname.endsWith('.js');
+  if (isCode) {
+    e.respondWith(
+      fetch(e.request).then(res => {
+        if (res.ok && url.origin === self.location.origin) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(e.request, copy));
+        }
+        return res;
+      }).catch(() => caches.match(e.request).then(hit => hit || caches.match('/')))
+    );
+    return;
+  }
+  // Cache-first for everything else (icons, manifest).
   e.respondWith(
     caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-      // Opportunistically cache successful same-origin GETs.
       if (res.ok && url.origin === self.location.origin) {
         const copy = res.clone();
         caches.open(CACHE).then(c => c.put(e.request, copy));

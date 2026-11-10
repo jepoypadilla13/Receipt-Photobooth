@@ -12,6 +12,13 @@ import {
   isPaired,
   printReceipt,
 } from './lib/bluetooth';
+import {
+  listUsbDevices,
+  connectUsbPrinter,
+  disconnectUsb,
+  isUsbConnected,
+  printUsbBytes,
+} from './lib/usb-printer';
 
 const SERVER_URL = 'https://photobooth.jepoybiz.com';
 
@@ -40,6 +47,11 @@ const BRIDGE_INIT = `
     isConnected: function() { return callNative('isConnected'); },
     getAppVersion: function() { return callNative('getAppVersion'); },
     openUrl: function(url) { return callNative('openUrl', { url: url }); },
+    usbList: function() { return callNative('usbList'); },
+    usbConnect: function(vendorId, productId) { return callNative('usbConnect', { vendorId: vendorId, productId: productId }); },
+    usbDisconnect: function() { return callNative('usbDisconnect'); },
+    usbIsConnected: function() { return callNative('usbIsConnected'); },
+    usbPrintBytes: function(bytesBase64) { return callNative('usbPrint', { bytesBase64: bytesBase64 }); },
     _resolve: function(id, result) {
       var p = pending.get(id);
       if (p) { pending.delete(id); p.resolve(result); }
@@ -56,7 +68,10 @@ true;
 type BridgeCall = {
   type: 'bridge_call';
   id: string;
-  method: 'scan' | 'connect' | 'disconnect' | 'print' | 'isConnected' | 'getAppVersion' | 'openUrl';
+  method:
+    | 'scan' | 'connect' | 'disconnect' | 'print' | 'isConnected'
+    | 'getAppVersion' | 'openUrl'
+    | 'usbList' | 'usbConnect' | 'usbDisconnect' | 'usbIsConnected' | 'usbPrint';
   args: Record<string, unknown>;
 };
 
@@ -107,6 +122,33 @@ export default function WebViewScreen() {
         case 'openUrl': {
           const url = String(msg.args.url);
           await Linking.openURL(url);
+          result = true;
+          break;
+        }
+        case 'usbList': {
+          const devices = await listUsbDevices();
+          result = devices;
+          break;
+        }
+        case 'usbConnect': {
+          const vendorId = Number(msg.args.vendorId);
+          const productId = Number(msg.args.productId);
+          await connectUsbPrinter(vendorId, productId);
+          result = { vendorId, productId };
+          break;
+        }
+        case 'usbDisconnect': {
+          await disconnectUsb();
+          result = true;
+          break;
+        }
+        case 'usbIsConnected': {
+          result = isUsbConnected();
+          break;
+        }
+        case 'usbPrint': {
+          const bytes = new Uint8Array(Buffer.from(String(msg.args.bytesBase64), 'base64'));
+          await printUsbBytes(bytes);
           result = true;
           break;
         }

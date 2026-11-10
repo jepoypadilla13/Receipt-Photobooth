@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
-  "apkUrl": "https://expo.dev/accounts/jepoyjeff123/projects/receipt-photobooth/builds/49f9a80f-0988-4a0e-a19e-70f50beb1f33",
+  "version": "1.0.3",
+  "apkUrl": "https://expo.dev/accounts/jepoyjeff123/projects/receipt-photobooth/builds/50ed943b-be25-4485-b749-1602e0bba088",
   "notes": "After each `eas build --profile preview`, bump `version` to match `app.json`'s `expo.version` and replace `apkUrl` with the new build URL. The tablet APK polls this file on load and shows an update banner if `version` is newer than its installed version."
 }

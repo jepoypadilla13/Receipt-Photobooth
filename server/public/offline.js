@@ -64,6 +64,7 @@
   }
 
   async function ditherToBitmapBytes(blob, paperWidth, threshold = 125) {
+    const t0 = performance.now();
     const img = await loadImage(blob);
     const srcW = img.width || img.naturalWidth;
     const srcH = img.height || img.naturalHeight;
@@ -77,14 +78,12 @@
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, targetW, targetH);
-    // Pre-dither filtering (GPU, free). blur softens micro-detail so dither
-    // doesn't speckle; brightness/contrast lift midtones and reduce harsh blacks.
     ctx.filter = 'blur(0.6px) brightness(1.2) contrast(0.85)';
     ctx.drawImage(img, 0, srcCropY, srcW, srcCropH, 0, 0, targetW, targetH);
     ctx.filter = 'none';
     const { data } = ctx.getImageData(0, 0, targetW, targetH);
+    const t1 = performance.now();
 
-    // Grayscale + normalize + contrast (mirror of server's pipeline)
     const gray = new Float32Array(targetW * targetH);
     let minV = 255, maxV = 0;
     for (let i = 0, p = 0; i < data.length; i += 4, p++) {
@@ -96,13 +95,11 @@
     const range = (maxV - minV) || 1;
     for (let i = 0; i < gray.length; i++) {
       const stretched = (gray[i] - minV) * 255 / range;
-      const boosted = stretched * 1.15 + 10; // modest lift above BT baseline
+      const boosted = stretched * 1.15 + 10;
       gray[i] = boosted < 0 ? 0 : boosted > 255 ? 255 : boosted;
     }
+    const t2 = performance.now();
 
-    // Floyd-Steinberg threshold. Lower = lighter (fewer pixels fall to black).
-    // Passed in per-call: 125 = BLE baseline; USB uses lower (~105) to compensate
-    // for the printer burning darker over OTG. Below ~100 crushes midtones.
     const THRESHOLD = threshold;
     const w = targetW, h = targetH;
     for (let y = 0; y < h; y++) {
@@ -118,6 +115,7 @@
         if (y + 1 < h && x + 1 < w)   gray[(y + 1) * w + x + 1] += err * 1 / 16;
       }
     }
+    const t3 = performance.now();
 
     const bytesPerRow = Math.ceil(w / 8);
     const rows = new Array(h);
@@ -130,6 +128,8 @@
       }
       rows[y] = row;
     }
+    const t4 = performance.now();
+    console.log(`[dither] ${targetW}×${targetH}px  total=${(t4-t0).toFixed(0)}ms  decode+draw=${(t1-t0).toFixed(0)}ms  gray+normalize=${(t2-t1).toFixed(0)}ms  floyd-steinberg=${(t3-t2).toFixed(0)}ms  pack=${(t4-t3).toFixed(0)}ms`);
     return bitmapBlock(rows, h, bytesPerRow);
   }
 
@@ -200,12 +200,16 @@
   async function compositeStrip(blobs, paperWidth) {
     const width = normalizePaperWidth(paperWidth);
     const gap = 8;
+    // Shrink each frame to 75% of paper width to shorten the overall strip
+    // without cropping. Shots are centered on the paper.
+    const frameW = Math.round(width * 0.75);
+    const marginX = Math.round((width - frameW) / 2);
     const imgs = [];
     for (const b of blobs) imgs.push(await loadImage(b));
     const sized = imgs.map(img => {
       const sw = img.width || img.naturalWidth;
       const sh = img.height || img.naturalHeight;
-      return { img, w: width, h: Math.max(1, Math.round(sh * width / sw)) };
+      return { img, w: frameW, h: Math.max(1, Math.round(sh * frameW / sw)) };
     });
     const totalH = sized.reduce((s, x) => s + x.h, 0) + gap * (sized.length - 1);
     const canvas = document.createElement('canvas');
@@ -214,7 +218,7 @@
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, width, totalH);
     let y = 0;
     for (const s of sized) {
-      ctx.drawImage(s.img, 0, y, s.w, s.h);
+      ctx.drawImage(s.img, marginX, y, s.w, s.h);
       y += s.h + gap;
     }
     return canvasToBlob(canvas);
