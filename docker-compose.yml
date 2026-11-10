@@ -9,6 +9,9 @@ services:
       TZ: ${TIMEZONE:-Asia/Manila}
       PORT: 3005
       SETTINGS_PATH: /app/data/settings.json
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      NODE_OPTIONS: --max-old-space-size=384
     ports:
       # localhost-only: Cloudflare Tunnel dials in locally; never expose to LAN/internet.
       - "127.0.0.1:3005:3005"
@@ -16,9 +19,23 @@ services:
       # Persist photos, gallery index, logo, and live settings across rebuilds.
       - ./data/uploads:/app/uploads
       - ./data:/app/data
+    mem_limit: 512m
+    mem_reservation: 200m
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3005/api/settings >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3005/auth-status >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  photobooth_tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: receipt-photobooth-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on:
+      photobooth:
+        condition: service_healthy
+    mem_limit: 128m
