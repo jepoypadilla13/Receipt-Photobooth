@@ -73,9 +73,16 @@ router.post('/upload', upload.single('photo'), async (req, res) => {
       subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
       footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
     };
+    let templateSnapshot = null;
+    if (req.body.template) {
+      try {
+        const parsed = JSON.parse(req.body.template);
+        if (Array.isArray(parsed) && parsed.length <= 40) templateSnapshot = parsed;
+      } catch {}
+    }
     await withIndexLock(() => {
       const index = readIndex();
-      index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg', brandSnapshot });
+      index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg', brandSnapshot, templateSnapshot });
       writeIndex(index);
     });
 
@@ -125,6 +132,13 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
       subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
       footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
     };
+    let templateSnapshot = null;
+    if (req.body.template) {
+      try {
+        const parsed = JSON.parse(req.body.template);
+        if (Array.isArray(parsed) && parsed.length <= 40) templateSnapshot = parsed;
+      } catch {}
+    }
     await withIndexLock(() => {
       const index = readIndex();
       index.push({
@@ -135,6 +149,7 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
         frameCount: req.files.length,
         frameFilenames,
         brandSnapshot,
+        templateSnapshot,
       });
       writeIndex(index);
     });
@@ -188,6 +203,13 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
       subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
       footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
     };
+    let templateSnapshot = null;
+    if (req.body.template) {
+      try {
+        const parsed = JSON.parse(req.body.template);
+        if (Array.isArray(parsed) && parsed.length <= 40) templateSnapshot = parsed;
+      } catch {}
+    }
     await withIndexLock(() => {
       const index = readIndex();
       index.push({
@@ -198,6 +220,7 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
         frameCount: 4,
         frameFilenames,
         brandSnapshot,
+        templateSnapshot,
       });
       writeIndex(index);
     });

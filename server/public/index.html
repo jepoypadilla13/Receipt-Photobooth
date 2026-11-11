@@ -4542,6 +4542,11 @@ async function uploadSingle(blob) {
       if (brand.eventName) fd.append('eventName', brand.eventName);
       if (brand.subtitle)  fd.append('subtitle',  brand.subtitle);
       if (brand.footer)    fd.append('footer',    brand.footer);
+      // Full receipt layout so /p/:id can render the exact printed receipt.
+      const tpl = Array.isArray(brand.template) && brand.template.length
+        ? brand.template
+        : (Array.isArray(TEMPLATE_DRAFT) ? TEMPLATE_DRAFT : null);
+      if (tpl) fd.append('template', JSON.stringify(tpl));
       const res = await fetch('/api/photos/upload', { method: 'POST', body: fd });
       if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();
@@ -4615,6 +4620,11 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
       if (brand.eventName) fd.append('eventName', brand.eventName);
       if (brand.subtitle)  fd.append('subtitle',  brand.subtitle);
       if (brand.footer)    fd.append('footer',    brand.footer);
+      // Full receipt layout so /p/:id can render the exact printed receipt.
+      const tpl = Array.isArray(brand.template) && brand.template.length
+        ? brand.template
+        : (Array.isArray(TEMPLATE_DRAFT) ? TEMPLATE_DRAFT : null);
+      if (tpl) fd.append('template', JSON.stringify(tpl));
       const res = await fetch(endpoint, { method: 'POST', body: fd });
       if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();

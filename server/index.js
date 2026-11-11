@@ -36,18 +36,52 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.get('/auth-status', (_req, res) => res.json({ enabled: AUTH_ENABLED }));
 
 // Public receipt-styled share page for QR scans.
+function renderTemplateBlocks(blocks, photoUrl) {
+  const out = [];
+  for (const b of (blocks || [])) {
+    if (!b || typeof b !== 'object') continue;
+    if (b.type === 'text') {
+      const align = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
+      const weight = b.bold ? '700' : '400';
+      const size = b.double ? '20px' : '13px';
+      out.push(`<div class="b-text" style="text-align:${align};font-weight:${weight};font-size:${size};">${escapeHtml(b.text || '')}</div>`);
+    } else if (b.type === 'separator') {
+      const ch = (b.char || '-').toString().slice(0, 1);
+      out.push(`<div class="b-sep">${escapeHtml(ch.repeat(32))}</div>`);
+    } else if (b.type === 'feed') {
+      const h = Math.max(1, Math.min(8, Number(b.lines) || 1)) * 10;
+      out.push(`<div style="height:${h}px"></div>`);
+    } else if (b.type === 'photo') {
+      out.push(`<div class="b-photo"><img src="${photoUrl}" alt=""/></div>`);
+    } else if (b.type === 'logo') {
+      out.push(`<div class="b-logo"><img src="/uploads/_logo.png" alt=""/></div>`);
+    }
+  }
+  return out.join('');
+}
+
 app.get('/p/:id', (req, res) => {
   const entry = readPhotosIndex().find(e => e.id === req.params.id);
   if (!entry) return res.status(404).send('Not found');
-  // Prefer the snapshot captured at upload time; fall back to current settings
-  // (older entries that pre-date the snapshot feature).
   const s = getSettings();
   const snap = entry.brandSnapshot || {};
   const eventName = snap.eventName || s.eventName || 'Sulyap';
-  const subtitle = snap.subtitle || s.subtitle || '';
-  const footer = snap.footer || s.footer || 'Thanks for the memory';
   const photoUrl = `/uploads/${entry.filename}`;
   const date = new Date(entry.timestamp).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+
+  // Prefer the exact template that was printed. Fallback = classic brand layout.
+  const template = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
+    ? entry.templateSnapshot
+    : [
+        { type:'text', text:eventName, align:'center', bold:true, double:true },
+        snap.subtitle ? { type:'text', text:snap.subtitle, align:'center' } : null,
+        { type:'separator', char:'-' },
+        { type:'photo' },
+        { type:'separator', char:'-' },
+        { type:'text', text:(snap.footer || s.footer || 'Thanks for the memory'), align:'center', bold:true },
+        { type:'feed', lines:2 },
+      ].filter(Boolean);
+
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!doctype html>
 <html lang="en"><head>
@@ -56,47 +90,36 @@ app.get('/p/:id', (req, res) => {
 <title>${escapeHtml(eventName)} — your receipt</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
 <style>
-  :root { --ink:#171310; --cream:#fdfaf2; --cream2:#f5ede0; }
   * { box-sizing:border-box; }
-  html,body { margin:0; padding:0; background:#1b1915; color:var(--ink); font-family:'Fraunces',serif; }
+  html,body { margin:0; padding:0; background:#1b1915; color:#171310; font-family:'JetBrains Mono',monospace; }
   body { min-height:100svh; display:flex; align-items:center; justify-content:center; padding:24px; }
-  .card { background:#fff; width:100%; max-width:380px; padding:24px 22px 28px; border-radius:6px;
-    box-shadow:0 24px 70px rgba(0,0,0,0.35); font-family:'JetBrains Mono',monospace;
-    position:relative; }
+  .card { background:#fff; width:100%; max-width:380px; padding:20px 20px 24px; position:relative;
+    box-shadow:0 24px 70px rgba(0,0,0,0.35); }
   .card::before, .card::after { content:''; display:block; position:absolute; left:0; right:0; height:14px;
     background-image:linear-gradient(135deg, transparent 50%, #fff 50%), linear-gradient(45deg, transparent 50%, #fff 50%);
-    background-size:14px 14px; background-position:0 0; background-repeat:repeat-x; }
+    background-size:14px 14px; background-repeat:repeat-x; }
   .card::before { top:-14px; transform:rotate(180deg); }
   .card::after  { bottom:-14px; }
-  .title { font-family:'Fraunces',serif; font-weight:700; font-size:28px; text-align:center;
-    line-height:1.1; margin:0 0 4px; letter-spacing:0.01em; }
-  .subtitle { text-align:center; font-size:12px; letter-spacing:0.14em; text-transform:uppercase;
-    color:rgba(23,19,16,0.65); }
-  .date { text-align:center; font-size:11px; color:rgba(23,19,16,0.55); margin-top:6px; }
-  .sep { border:0; border-top:1.5px dashed rgba(23,19,16,0.3); margin:16px -4px; }
-  .photo-wrap { background:#f5ede0; padding:6px; border-radius:2px; }
-  .photo-wrap img { width:100%; display:block; border-radius:1px; }
-  .footer { text-align:center; font-size:13px; font-family:'Fraunces',serif; font-weight:700;
-    margin-top:14px; letter-spacing:0.01em; }
+  .date { text-align:center; font-size:11px; color:rgba(23,19,16,0.55); margin-bottom:6px; letter-spacing:0.05em; }
+  .b-text { line-height:1.35; margin:2px 0; font-family:'JetBrains Mono',monospace; }
+  .b-sep { text-align:center; color:rgba(23,19,16,0.4); letter-spacing:0.05em; margin:4px 0; font-size:10px; overflow:hidden; white-space:nowrap; }
+  .b-photo { margin:8px 0; background:#f5ede0; padding:4px; }
+  .b-photo img { width:100%; display:block; }
+  .b-logo { display:flex; justify-content:center; margin:4px 0; }
+  .b-logo img { max-width:60%; max-height:60px; object-fit:contain; }
   .meta { text-align:center; font-size:10px; color:rgba(23,19,16,0.45); letter-spacing:0.15em;
-    text-transform:uppercase; margin-top:14px; }
-  .save { display:block; text-align:center; margin:18px auto 0; padding:12px 20px;
-    background:var(--ink); color:#fff; border-radius:999px; text-decoration:none; font-family:'JetBrains Mono',monospace;
+    text-transform:uppercase; margin-top:16px; padding-top:10px; border-top:1px dashed rgba(23,19,16,0.15); }
+  .save { display:block; text-align:center; margin:16px auto 0; padding:12px 20px;
+    background:#171310; color:#fff; border-radius:999px; text-decoration:none;
     font-size:12px; letter-spacing:0.2em; text-transform:uppercase; }
-  .save:active { transform:scale(0.98); }
 </style>
 </head><body>
   <main class="card">
-    <h1 class="title">${escapeHtml(eventName)}</h1>
-    ${subtitle ? `<div class="subtitle">${escapeHtml(subtitle)}</div>` : ''}
     <div class="date">${escapeHtml(date)}</div>
-    <hr class="sep"/>
-    <div class="photo-wrap"><img src="${photoUrl}" alt="Your photo"/></div>
-    <hr class="sep"/>
-    <div class="footer">${escapeHtml(footer)}</div>
-    <div class="meta">Receipt #${escapeHtml(entry.id.slice(-6))}</div>
+    ${renderTemplateBlocks(template, photoUrl)}
+    <div class="meta">Receipt #${escapeHtml(entry.id.replace(/_strip|_grid/,'').slice(-6))}</div>
     <a class="save" href="${photoUrl}" download>Save photo</a>
   </main>
 </body></html>`);
