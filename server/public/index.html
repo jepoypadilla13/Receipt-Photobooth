@@ -3469,7 +3469,8 @@ function pickMode(mode) {
   const tplMode = SETTINGS_CACHE.templateMode || 'open';
   if (tplMode === 'locked') {
     const id = SETTINGS_CACHE.activeTemplateId || 'default';
-    STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === id) || null;
+    // 'custom' bypasses themes and uses SETTINGS_CACHE.template (Receipt Layout) as-is.
+    STATE.sessionTemplate = id === 'custom' ? null : (THEME_PRESETS.find(t => t.id === id) || null);
     showScreen('viewfinder');
   } else {
     renderTemplateCards();
@@ -5355,7 +5356,8 @@ function renderTemplateModeControls(s) {
   if (sel) {
     const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
       ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
-    sel.innerHTML = presets.map(t =>
+    const customOpt = `<option value="custom">My Receipt — use Receipt Layout</option>`;
+    sel.innerHTML = customOpt + presets.map(t =>
       `<option value="${t.id}">${escapeHtml(t.label)} — ${escapeHtml(t.eventName)}</option>`
     ).join('');
     sel.value = s.activeTemplateId || 'default';
