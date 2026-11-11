@@ -56,6 +56,17 @@
       navigator.serviceWorker.register('/sw.js').catch(err => console.warn('SW failed:', err));
     });
   }
+  // Flip the body class once the Material Symbols icon font is loaded.
+  // Fallback: after 3s, show whatever we have so icons aren't permanently hidden.
+  (function() {
+    const ready = () => document.body.classList.add('icons-ready');
+    if (document.fonts && document.fonts.load) {
+      document.fonts.load('24px "Material Symbols Outlined"').then(ready).catch(ready);
+    } else {
+      setTimeout(ready, 400);
+    }
+    setTimeout(ready, 3000);
+  })();
 </script>
 <script src="/offline.js?v=2" defer></script>
 <style>
@@ -331,6 +342,9 @@ tailwind.config = {
   body:not(.branded) #brandTitle,
   body:not(.branded) #idleBrand,
   body:not(.branded) #poBrand { visibility: hidden; }
+  /* Hide Material Symbols ligatures until the icon font actually loads
+     (otherwise they show as raw text like "arrow_back", "home", etc.). */
+  body:not(.icons-ready) .material-symbols-outlined { visibility: hidden; }
 
   /* Constrain the printing-preview photo so a tall composite (strip)
      doesn't push buttons off-screen. Avoid :has() for older WebView support. */
