@@ -39,10 +39,13 @@ app.get('/auth-status', (_req, res) => res.json({ enabled: AUTH_ENABLED }));
 app.get('/p/:id', (req, res) => {
   const entry = readPhotosIndex().find(e => e.id === req.params.id);
   if (!entry) return res.status(404).send('Not found');
+  // Prefer the snapshot captured at upload time; fall back to current settings
+  // (older entries that pre-date the snapshot feature).
   const s = getSettings();
-  const eventName = s.eventName || 'Sulyap';
-  const subtitle = s.subtitle || '';
-  const footer = s.footer || 'Thanks for the memory';
+  const snap = entry.brandSnapshot || {};
+  const eventName = snap.eventName || s.eventName || 'Sulyap';
+  const subtitle = snap.subtitle || s.subtitle || '';
+  const footer = snap.footer || s.footer || 'Thanks for the memory';
   const photoUrl = `/uploads/${entry.filename}`;
   const date = new Date(entry.timestamp).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' });
   res.setHeader('Content-Type', 'text/html; charset=utf-8');

@@ -68,9 +68,14 @@ router.post('/upload', upload.single('photo'), async (req, res) => {
     fs.renameSync(req.file.path, destPath);
 
     const id = String(timestamp);
+    const brandSnapshot = {
+      eventName: (req.body.eventName || settings.eventName || '').toString().slice(0, 120),
+      subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
+      footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
+    };
     await withIndexLock(() => {
       const index = readIndex();
-      index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg' });
+      index.push({ id, filename, timestamp, originalName: req.file.originalname || 'photo.jpg', brandSnapshot });
       writeIndex(index);
     });
 
@@ -115,6 +120,11 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
 
     // Single gallery entry for the strip; track frames for cleanup
     const stripId = `${timestamp}_strip`;
+    const brandSnapshot = {
+      eventName: (req.body.eventName || settings.eventName || '').toString().slice(0, 120),
+      subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
+      footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
+    };
     await withIndexLock(() => {
       const index = readIndex();
       index.push({
@@ -124,6 +134,7 @@ router.post('/upload-strip', upload.array('photos', 4), async (req, res) => {
         isStrip: true,
         frameCount: req.files.length,
         frameFilenames,
+        brandSnapshot,
       });
       writeIndex(index);
     });
@@ -172,6 +183,11 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
     }
 
     const gridId = `${timestamp}_grid`;
+    const brandSnapshot = {
+      eventName: (req.body.eventName || settings.eventName || '').toString().slice(0, 120),
+      subtitle: (req.body.subtitle || settings.subtitle || '').toString().slice(0, 120),
+      footer: (req.body.footer || settings.footer || '').toString().slice(0, 120),
+    };
     await withIndexLock(() => {
       const index = readIndex();
       index.push({
@@ -181,6 +197,7 @@ router.post('/upload-grid', upload.array('photos', 4), async (req, res) => {
         isGrid: true,
         frameCount: 4,
         frameFilenames,
+        brandSnapshot,
       });
       writeIndex(index);
     });

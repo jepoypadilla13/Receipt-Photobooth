@@ -4536,6 +4536,12 @@ async function uploadSingle(blob) {
     try {
       const fd = new FormData();
       fd.append('photo', blob, 'photo.jpg');
+      // Snapshot of what the receipt says RIGHT NOW (session template already
+      // applied). /p/:id later renders the matching text, not drifted-settings.
+      const brand = applySessionTemplate({ ...SETTINGS_CACHE });
+      if (brand.eventName) fd.append('eventName', brand.eventName);
+      if (brand.subtitle)  fd.append('subtitle',  brand.subtitle);
+      if (brand.footer)    fd.append('footer',    brand.footer);
       const res = await fetch('/api/photos/upload', { method: 'POST', body: fd });
       if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();
@@ -4605,6 +4611,10 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
     try {
       const fd = new FormData();
       blobs.forEach((b, i) => fd.append('photos', b, `frame${i + 1}.jpg`));
+      const brand = applySessionTemplate({ ...SETTINGS_CACHE });
+      if (brand.eventName) fd.append('eventName', brand.eventName);
+      if (brand.subtitle)  fd.append('subtitle',  brand.subtitle);
+      if (brand.footer)    fd.append('footer',    brand.footer);
       const res = await fetch(endpoint, { method: 'POST', body: fd });
       if (!res.ok) throw new Error('upload http ' + res.status);
       const data = await res.json();
