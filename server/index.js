@@ -97,11 +97,6 @@ app.get('/p/:id', (req, res) => {
   body { min-height:100svh; display:flex; align-items:center; justify-content:center; padding:24px; }
   .card { background:#fff; width:100%; max-width:380px; padding:20px 20px 24px; position:relative;
     box-shadow:0 24px 70px rgba(0,0,0,0.35); }
-  .card::before, .card::after { content:''; display:block; position:absolute; left:0; right:0; height:14px;
-    background-image:linear-gradient(135deg, transparent 50%, #fff 50%), linear-gradient(45deg, transparent 50%, #fff 50%);
-    background-size:14px 14px; background-repeat:repeat-x; }
-  .card::before { top:-14px; transform:rotate(180deg); }
-  .card::after  { bottom:-14px; }
   .date { text-align:center; font-size:11px; color:rgba(23,19,16,0.55); margin-bottom:6px; letter-spacing:0.05em; }
   .b-text { line-height:1.35; margin:2px 0; font-family:'JetBrains Mono',monospace; }
   .b-sep { text-align:center; color:rgba(23,19,16,0.4); letter-spacing:0.05em; margin:4px 0; font-size:10px; overflow:hidden; white-space:nowrap; }
