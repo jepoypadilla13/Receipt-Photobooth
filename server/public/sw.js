@@ -2,7 +2,7 @@
 // Caches the app shell so the kiosk opens even if Wi-Fi blips.
 // API calls and uploaded media are always network (no offline capture).
 
-const CACHE = 'photobooth-shell-v42';
+const CACHE = 'photobooth-shell-v43';
 const SHELL = [
   '/',
   '/manifest.json',

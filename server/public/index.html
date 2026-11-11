@@ -327,6 +327,10 @@ tailwind.config = {
     .pulse-soft { animation: pulse-soft 2.5s ease-in-out infinite; }
   }
   .animate-receipt { animation: receipt-out 1.6s cubic-bezier(0.19, 1, 0.22, 1) forwards; }
+  /* Prevent "Sulyap" default flash before settings load. */
+  body:not(.branded) #brandTitle,
+  body:not(.branded) #idleBrand,
+  body:not(.branded) #poBrand { visibility: hidden; }
 
   /* Constrain the printing-preview photo so a tall composite (strip)
      doesn't push buttons off-screen. Avoid :has() for older WebView support. */
@@ -5375,7 +5379,11 @@ function renderTemplateModeControls(s) {
 
 function applyBranding(s) {
   const name = (s.eventName || 'Sulyap').trim();
+  document.title = name;
   document.getElementById('brandTitle').textContent = name;
+  const poBrand = document.getElementById('poBrand');
+  if (poBrand) poBrand.textContent = name;
+  document.body.classList.add('branded');
   // Idle hero: first word in script font, remaining word(s) on a second line in display serif.
   const escape = (t) => t.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const parts = name.split(/\s+/);
