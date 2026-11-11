@@ -3487,13 +3487,27 @@ function backFromTemplate() {
   showScreen('mode');
 }
 
+function useCustomReceipt() {
+  // Skip the theme override; buildReceipt will use SETTINGS_CACHE.template as-is.
+  STATE.sessionTemplate = null;
+  showScreen('viewfinder');
+}
+
 function renderTemplateCards() {
   const grid = document.getElementById('templateGrid');
   if (!grid) return;
   const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
     ? THEME_PRESETS
     : DEFAULT_THEME_PRESETS;
-  grid.innerHTML = presets.map(t => `
+  const customTile = `
+    <button type="button" class="tpl-tile" onclick="useCustomReceipt()" style="border:2px solid rgba(23,19,16,0.25);">
+      <span class="tpl-icon">✎</span>
+      <span class="tpl-label">My Receipt</span>
+      <span class="tpl-event">Custom layout</span>
+      <span class="tpl-sub">From Settings → Receipt</span>
+    </button>
+  `;
+  grid.innerHTML = customTile + presets.map(t => `
     <button type="button" class="tpl-tile" onclick="pickTemplate('${t.id}')">
       <span class="tpl-icon">${t.icon}</span>
       <span class="tpl-label">${escapeHtml(t.label)}</span>
