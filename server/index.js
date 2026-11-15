@@ -101,7 +101,7 @@ app.get('/p/:id', (req, res) => {
   .b-text { line-height:1.35; margin:2px 0; font-family:'JetBrains Mono',monospace; }
   .b-sep { text-align:center; color:rgba(23,19,16,0.4); letter-spacing:0.05em; margin:4px 0; font-size:10px; overflow:hidden; white-space:nowrap; }
   .b-photo { margin:8px 0; background:#f5ede0; padding:4px; }
-  .b-photo img { width:100%; display:block; }
+  .b-photo img { width:100%; display:block; filter:grayscale(1) contrast(1.05); }
   .b-logo { display:flex; justify-content:center; margin:4px 0; }
   .b-logo img { max-width:60%; max-height:60px; object-fit:contain; }
   .meta { text-align:center; font-size:10px; color:rgba(23,19,16,0.45); letter-spacing:0.15em;

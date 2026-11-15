@@ -1,136 +1,81 @@
-# Receipt Photobooth — Session Log (2026-10-23)
+# Receipt Photobooth — Current State (2026-11-13)
 
-Status snapshot of changes made in this session, ready to reference / commit / push.
+Live snapshot of the app as deployed, 1 day before DevFest Bacolod.
 
-## What changed in the React Native app (`App.tsx`, `src/`)
+## Deploy architecture
 
-Shipped seven features on top of the existing camera + BT + settings flow:
+- **Public URL**: `https://photobooth.jepoybiz.com`
+- **Serves**: Hetzner (`root@128.140.33.137`, Docker container `receipt-photobooth`)
+- **Cloudflare tunnel**: `sulyapbooth` (UUID `ee5115fa-7811-43e5-93b9-51f83506b903`) — runs as sidecar container `receipt-photobooth-tunnel` on Hetzner
+- **Mac tunnel + Node server**: killed. Mac is free to go anywhere during event.
+- **Repo on Hetzner**: `/opt/photobooth/` (NOT a git repo; files pushed via scp)
+- **Deploy a change**:
+  ```
+  scp <local-file> root@128.140.33.137:/opt/photobooth/<path>
+  ssh root@128.140.33.137 'cd /opt/photobooth && docker compose up -d --build photobooth'
+  ```
+- **Hetzner `.env`**: `AUTH_ENABLED=false`, `ADMIN_TOKEN=…`, `TUNNEL_TOKEN=…`, `TIMEZONE=Asia/Manila`
+- **Data volumes** (persisted on Hetzner host):
+  - `/opt/photobooth/data/uploads/` → `/app/uploads` (photos)
+  - `/opt/photobooth/data/` → `/app/data` (settings.json)
 
-1. **Settings schema** — added `kioskMode`, `cameraFacing`, `overlayEventName`, `serverToken` (`src/lib/settings.ts`).
-2. **Camera flip toggle** — icon in `PhotoboothScreen` header, persists via settings.
-3. **Dither preview before print** — `dither.ts` now returns `{ rows, preview }` (PNG data URL). `PhotoboothScreen` runs the dither pipeline eagerly on last capture (`'processing'` phase) and shows the dithered image in `StripPreview`. On web platform the pipeline short-circuits (no WebView available).
-4. **Event name overlay on photo** — `dither.ts` optionally draws `eventName` as a text block onto the canvas before thresholding, so it gets dithered into the printed image.
-5. **Per-shot retake + print-another** — `StripPreview` thumbnails are tappable (retake just that frame); after a successful print the primary button becomes "Print Another" + a "Done" ghost button.
-6. **Kiosk / attract mode** — toggleable in Settings. When on: a full-screen "Tap to Start" receipt-style landing replaces idle, and a 60s idle timer in `preview` phase auto-resets back.
-7. **QR code on receipt** — `escpos.ts` takes optional `qrUrl`; emits native ESC/POS QR commands (`GS ( k`, model 2, size 6, EC M). Receipt is now always built client-side; server upload is only for persisting photos + obtaining `photoUrl`.
+## APK
 
-**Collateral refactors:**
-- Removed `printViaServer` — `handlePrint` always builds bytes locally using cached dither rows; server upload is now opt-in to get a QR URL.
-- Added `serverToken` input (secureTextEntry) in Settings → Server section.
-- `src/lib/api.ts` all three functions accept + send `Authorization: Bearer <token>` header.
-- Web stubs under `src/lib/`: `ble-plx-web-stub.ts`, `webview-web-stub.tsx`, `expo-camera-web-stub.tsx` for Metro web mode.
-- `metro.config.js` aliases those three native modules on the `web` platform.
+- Points at `https://photobooth.jepoybiz.com` (hardcoded in `src/WebViewScreen.tsx:23`)
+- Native bridge exposes `usbList/usbConnect/usbDisconnect/usbIsConnected/usbPrintBytes` + BLE equivalents
+- USB tuning: `USB_CHUNK_SIZE = 1024`, `USB_CHUNK_DELAY_MS = 5` (`src/lib/usb-printer.ts`)
+- Current build: 1.0.3, `newArchEnabled: true`, `expo-updates` wired for OTA (branch `preview`)
+- **Tag "Use by default for this USB device"** on first USB permission dialog so Android auto-launches the app on printer replug.
 
-## What changed on the Express server (`server/`)
+## Admin PWA (`server/public/index.html`) — current state
 
-Server audit identified ~10 issues. Two highest-priority ones fixed this session:
+### Home / idle screen
+- Classic receipt card with `<h1 id="idleBrand">Sulyap</h1>` wordmark + `#idleSubtitle` ("Est. 2026 · Vol. 01") + "tap anywhere to begin"
+- **Instagram QR block** between subtitle and tap text: `/img/ig-qr.png` at 200×200, "Scan to follow **@sulyapphotobooth**" caption
+- Settings gear bottom-left
+- Experimental Canva hero / vintage paper / HTML-rendered variant was prototyped then reverted — original receipt card is back.
 
-### 1. Shared-secret auth on `/api/*`
-- `server/lib/auth.js` — token mgmt + `requireAuth` middleware with `crypto.timingSafeEqual`.
-- Token sourced from `ADMIN_TOKEN` env var, or auto-generated to `server/.admin_token` (mode 0600, in `.gitignore`).
-- `server/index.js` mounts `app.use('/api', requireAuth)` before all four routers.
-- Token prints to the console on startup.
+### Status UI
+- **Top-right status chip** (`#statusStrip`: Printer / Online / Sync badge) — now **hidden except on Settings screen** (CSS: `body:not(:has(#screen-settings.screen.active)) #statusStrip { display:none !important; }`)
+- **Top "Printer disconnected" banner** (`#printerStatusBanner`) — now:
+  - Hidden on idle screen (CSS: `body:has(#screen-idle.screen.active) #printerStatusBanner { display:none !important; }`)
+  - Re-styled as a draggable rounded pill, centered top by default, drag anywhere horizontally; position saved to `localStorage['printerBanner_left']`
+  - Drag wiring is pointerdown/move/up on the banner element (ignores clicks on inner buttons)
 
-### 2. Settings PUT whitelist lockdown
-- `server/routes/settings.js` now filters `req.body` through `VALID_KEYS` before calling `saveSettings`, so unknown fields can no longer be persisted.
+### Digital copy (`/p/:id`) — `server/index.js:63`
+- Receipt-card page shown when guests scan the QR
+- **Photo is grayscale**: `.b-photo img { filter:grayscale(1) contrast(1.05); }` (server/index.js:104) so it visually matches the printed B&W dither
 
-### 3. Admin UI token flow
-- `server/public/index.html` injects a `fetch` wrapper near the top that attaches `Authorization: Bearer <token>` to any `/api/*` request. Prompts for the token on first visit; stores in `localStorage`; 401 clears + alerts.
-- `window.__resetAdminToken()` helper exposed for manual rotation.
+### PIN gate on Settings
+- Already implemented: `enterSettings()` at `index.html:3987` prompts for a 4-digit PIN when `localStorage['photobooth_pin']` is set
+- Set/change/clear PIN from Settings → Security tab
 
-### 4. Idle screen redesign — "receipt-aesthetic" (first screen of a planned pass)
-- `server/public/index.html` idle screen replaced with a narrow 420px receipt column: JetBrains Mono throughout, dashed rules, live-updating date/time, session number, pulsing READY dot, perforated bottom edge, paper grain SVG noise overlay.
-- Service worker cache bumped to `photobooth-shell-v2` so clients re-fetch the HTML.
+### Null-guarded `applyBranding`
+- `idleBrand` / `idleSubtitle` updates in `applyBranding()` are null-guarded (survives if home-screen DOM is restructured)
 
-## Infra / dev setup
+## Printer
 
-- `.gitignore` added (node_modules, uploads, admin token, etc.)
-- Git repo initialized, initial commit landed.
-- `watchman` installed via Homebrew (Metro needs it on macOS).
-- `expo-dev-client` installed; `eas.json` added with `development`, `preview`, `production` profiles.
-- Project linked to EAS cloud project `@jepoyjeff123/receipt-photobooth` (project ID in `app.json extra.eas.projectId`).
-- Removed broken `assets/*.png` references from `app.json` (dir doesn't exist).
-- Pinned `@expo/vector-icons@14.0.4` + hoisted `expo-font@~12.0.10` to fix an `expo-modules-core` version mismatch surfaced only on web.
+- Mode: `connectionMode: 'usb'` in `/opt/photobooth/data/settings.json`
+- usbVendorId `1048` / usbProductId `20497`
+- Receipt template in settings.json still has the pre-DevFest "COCO VERDE / November 12 2026 / DJI OSMO BrennFlix / @sulyap.photobooth" copy — **operator will edit live on-site via admin PWA → Settings → Receipt Layout**
 
-## What's currently running locally
+## Asset files (served from `/img/`)
 
-- `node server/index.js` → `http://localhost:3005/` (admin PWA + API)
-- `npx expo start --dev-client` → Metro on `:8081`, waiting for the dev-client APK
-- Mac LAN IP: `172.20.10.3` (same WiFi required for device → Metro)
+- `sulyap-hero.png` (1.7 MB — unused after revert, safe to delete)
+- `sulyap-portraits.png` (528 KB — unused after revert, safe to delete)
+- `sulyap-paper.jpg` (1.5 MB — unused after revert, safe to delete)
+- `ig-qr.png` (1.9 MB — **in use** on home screen)
 
-## EAS build
+## Kiosk / event notes
 
-- Successful Android development APK built on 2026-10-23 (build `a764dac8-d160-4b3a-b672-11364527bcfe`).
-- APK URL from EAS (expires per EAS retention policy): see dashboard at `https://expo.dev/accounts/jepoyjeff123/projects/receipt-photobooth/builds/a764dac8-d160-4b3a-b672-11364527bcfe`
+- Kiosk: wooden box, tablet in top portrait window, printer slot below
+- Use Android **Screen Pinning** (Settings → Security → Pin windows → ON + "Ask for PIN before unpinning") to lock guests into the app. Exit: hold Back + Recents + PIN.
+- Tablet: Settings → Display → Screen timeout → longest. DND ON. Volume muted.
+- Mac can go anywhere (not serving the domain anymore).
 
-## Audit items still open (from the server review)
+## Unchanged / long-standing items
 
-1. Move `uploads/index.json` out of the public static path (currently anyone can list the gallery metadata).
-2. Pick a single dither authority — server-side (sharp) vs client-side (canvas). Right now both exist; the app ignores the server's ESC/POS.
-3. File-lock around `index.json` writes (sync races on concurrent uploads).
-4. Replace Tailwind CDN with a real build step for prod.
-5. Rate limiting + upload MIME-type validation on `/api/photos/upload`.
-6. CORS is wide open (`app.use(cors())`) — scope to app origins if ever public.
-7. `queue.copyIndex` reports mid-copy failures as if the failed copy finished.
-8. Settings sync between the RN app and server only covers a subset of keys; the two schemas can drift silently.
-
-## Secrets to be aware of (DO NOT COMMIT)
-
-- `server/.admin_token` — gitignored; contains the shared secret for `/api/*`.
-- Any Expo access tokens — used only in-session via `EXPO_TOKEN` env var; nothing was written to disk by me.
-
-## Release process (APK)
-
-The APK is a WebView wrapping `photobooth.jepoybiz.com`. Most changes land as PWA edits (instant via SW cache bump). The APK only needs rebuilding when native code changes — new bridge methods, dep bumps, `app.json` changes.
-
-**When you do release a new APK:**
-
-1. Bump `expo.version` in `app.json` (e.g. `1.0.0` → `1.0.1`).
-2. `eas build --profile preview --platform android` (needs `EXPO_TOKEN`).
-3. Copy the resulting install URL from EAS.
-4. Edit `server/public/apk-latest.json`:
-   - Set `version` to match `app.json`.
-   - Replace `apkUrl` with the new install URL.
-5. Commit + push.
-
-Tablets running the previous APK will fetch `/apk-latest.json` on next page load, see the newer version, and show an "Update available" banner at the top with a one-tap Download button that opens the APK URL in the system browser. User taps the downloaded APK → installs over the old one. (Full silent install isn't possible for sideloaded APKs — this is as automatic as it gets without Device Owner / MDM.)
-
-## 2026-10-26 — Pinned: Bluetooth as the chosen print path (PSD-200I)
-
-**Decision:** Use **Bluetooth**, not USB-OTG, for the PSD-200I.
-
-**Why:**
-- USB-OTG prints are consistently too dark on this printer vs the same bytes over BLE.
-- Confirmed as a printer firmware / hardware behavior, not an app bug — **Ambooth has the same darkness problem** on this printer over OTG. Not fixable in our software.
-- The BLE horizontal seam on photo prints is still present but **tolerable now** — doesn't bother the user the way it used to.
-
-**Settings pinned (do not change):**
-- Connection mode: `bluetooth`
-- Admin PWA dither threshold: `125` (in `server/public/offline.js::buildReceipt`)
-- Pre-dither filter: `blur(0.6px) brightness(1.2) contrast(0.85)` + linear boost `× 1.15 + 10` (unchanged)
-
-**Dormant USB code paths preserved for when the RP30 arrives:**
-- `server/lib/usb-printer.js` — chunked USB sends (512-byte chunks + 20 ms gaps). Only runs when `connectionMode === 'usb'`.
-- `src/lib/usb-printer.ts` — same chunking on the RN client USB path.
-- `server/public/offline.js::buildReceipt` — mode-aware dither threshold (`105` for USB, `125` for BLE). Branch only triggered when `connectionMode === 'usb'`.
-
-**When testing the RP30 (expected: USB works cleanly thanks to larger buffer):**
-- If USB prints at the right density, flip the USB threshold back to `125` in `offline.js::buildReceipt` — one line.
-- If USB chunking adds visible lag at 200 mm/s, drop the delay to 10 ms or remove it.
-- RP30 may support `ESC 7` density commands even though PSD-200I ignores them — worth retrying.
-
----
-
-## Design direction for the UI pass (receipt-analog)
-
-The redesigned idle screen is the first application of this concept. Principles for the remaining four screens (viewfinder, printing, gallery, settings):
-
-- Monospace primary; serif used only for a single logotype moment, not body.
-- Left-aligned, column-based layout — receipts aren't centered.
-- Dashed/dotted horizontal rules made of real characters where it reads, CSS otherwise.
-- Perforated/scalloped edges on card bottoms via CSS gradient masks.
-- Paper grain SVG noise overlay at ~6-8% opacity.
-- Confident use of exactly one accent (stamp-red) + ink black + warm paper white.
-- Tabular numerals for anything numeric.
-- Copy sounds instructional/official, not friendly ("PRESS TO BEGIN", "NO. 00042", "STATUS ● READY").
-- No gradients, no soft neumorphic shadows, no generic rounded cards.
+- Dither pipeline: client-side in `offline.js::buildReceipt`, threshold 125, pre-dither filter `blur(0.6px) brightness(1.2) contrast(0.85)`, `× 1.15 + 10` boost
+- Auth: `AUTH_ENABLED=false` (APK-only guest access, acceptable for a 1-day event)
+- Template snapshot stored on upload; `/p/:id` prefers `entry.templateSnapshot` over current settings so old QRs render correctly
+- BLE path: still available in code, not the active mode

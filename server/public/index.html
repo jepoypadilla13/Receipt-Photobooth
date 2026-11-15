@@ -687,8 +687,30 @@ tailwind.config = {
   <div class="receipt animate-fade-up">
     <h1 class="r-brand" id="idleBrand">Sulyap</h1>
     <div class="r-sub" id="idleSubtitle">Est. 2026 · Vol. 01</div>
+    <div class="r-ig">
+      <img src="/img/ig-qr.png" alt="Follow @sulyapphotobooth on Instagram" />
+      <div class="r-ig-label">Scan to follow<br/><b>@sulyapphotobooth</b></div>
+    </div>
     <div class="r-tap">tap anywhere to begin</div>
   </div>
+  <style>
+    #screen-idle .r-ig {
+      display: flex; flex-direction: column; align-items: center;
+      margin: 20px 0 0;
+    }
+    #screen-idle .r-ig img {
+      width: 200px; height: 200px; display: block;
+      padding: 8px; background: #fff;
+      border: 1px dashed rgba(23,19,16,0.45);
+    }
+    #screen-idle .r-ig-label {
+      margin-top: 10px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11px; letter-spacing: 0.1em;
+      text-align: center; color: rgba(23,19,16,0.75);
+      line-height: 1.5;
+    }
+  </style>
 
   <button class="r-settings" onclick="event.stopPropagation(); enterSettings()" aria-label="Settings">⚙</button>
 </div>
@@ -986,6 +1008,7 @@ tailwind.config = {
           <span>Square</span>
         </div>
       </button>
+
     </div>
 
     <div class="mode-actions">
@@ -1002,120 +1025,6 @@ tailwind.config = {
 <!-- ═══════════════════════════════════════════════ -->
 <!--              SCREEN: TEMPLATE (per-session)    -->
 <!-- ═══════════════════════════════════════════════ -->
-<div class="screen min-h-screen" id="screen-template">
-  <style>
-    #screen-template.screen.active { display: flex !important; }
-    #screen-template {
-      flex-direction: column;
-      align-items: center;
-      padding: 56px 24px 32px;
-      gap: 24px;
-    }
-    #screen-template .tpl-wrap {
-      width: 100%;
-      max-width: 960px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 28px;
-      flex: 1;
-    }
-    #screen-template .tpl-head { text-align: center; }
-    #screen-template .tpl-eyebrow {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      letter-spacing: 0.4em;
-      text-transform: uppercase;
-      color: rgba(23,19,16,0.55);
-    }
-    #screen-template .tpl-title {
-      font-family: 'Fraunces', serif;
-      font-size: clamp(2rem, 5vw, 2.8rem);
-      font-weight: 500;
-      color: #171310;
-      line-height: 1.1;
-      letter-spacing: -0.01em;
-      margin-top: 10px;
-    }
-    #screen-template .tpl-grid {
-      width: 100%;
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-    @media (max-width: 760px) { #screen-template .tpl-grid { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 460px) { #screen-template .tpl-grid { grid-template-columns: 1fr; } }
-    #screen-template .tpl-tile {
-      background: #fdfaf2;
-      border: 2px solid rgba(23,19,16,0.12);
-      border-radius: 14px;
-      padding: 22px 16px;
-      cursor: pointer;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
-    }
-    @media (hover: hover) and (pointer: fine) {
-      #screen-template .tpl-tile:hover {
-        transform: translateY(-2px);
-        border-color: #171310;
-        box-shadow: 0 10px 24px -14px rgba(23,19,16,0.4);
-      }
-    }
-    #screen-template .tpl-tile:active { transform: scale(0.97); }
-    #screen-template .tpl-icon {
-      font-size: 32px;
-      color: #171310;
-      line-height: 1;
-      margin-bottom: 6px;
-    }
-    #screen-template .tpl-label {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      letter-spacing: 0.3em;
-      text-transform: uppercase;
-      color: rgba(23,19,16,0.55);
-    }
-    #screen-template .tpl-event {
-      font-family: 'Fraunces', serif;
-      font-size: 18px;
-      color: #171310;
-      line-height: 1.2;
-      margin-top: 2px;
-    }
-    #screen-template .tpl-sub {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: rgba(23,19,16,0.45);
-    }
-    #screen-template .tpl-back {
-      background: transparent;
-      border: 0;
-      color: rgba(23,19,16,0.6);
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      letter-spacing: 0.3em;
-      text-transform: uppercase;
-      cursor: pointer;
-      padding: 10px 20px;
-    }
-    #screen-template .tpl-back:hover { color: #171310; }
-  </style>
-
-  <div class="tpl-wrap">
-    <div class="tpl-head">
-      <div class="tpl-eyebrow">— CHOOSE A STYLE —</div>
-      <div class="tpl-title">Pick your receipt</div>
-    </div>
-    <div class="tpl-grid" id="templateGrid"></div>
-    <button class="tpl-back" onclick="backFromTemplate()">← Back</button>
-  </div>
-</div>
 
 
 <!-- ═══════════════════════════════════════════════ -->
@@ -2632,7 +2541,7 @@ tailwind.config = {
   </div>
 </div>
 
-<div id="printerStatusBanner" class="fixed top-0 left-0 right-0 z-[265] hidden items-center gap-3 bg-error text-cream-50 px-4 py-3 shadow-soft-lg">
+<div id="printerStatusBanner" class="fixed z-[265] hidden items-center gap-3 bg-error text-cream-50 px-4 py-2 shadow-soft-lg rounded-full cursor-move select-none" style="top:12px; left:50%; transform:translateX(-50%); max-width:calc(100vw - 24px);">
   <span class="material-symbols-outlined">error</span>
   <div class="flex-1 text-sm">
     <span class="font-semibold">Printer disconnected</span>
@@ -2946,6 +2855,50 @@ let printerMonitorTimer = null;
 let printerBannerMutedUntil = 0;
 let printerReconnecting = false;
 
+// Printer banner: hide on idle screen + make draggable (horizontal across top).
+(function wirePrinterBannerUX() {
+  const style = document.createElement('style');
+  style.textContent = `
+    body:has(#screen-idle.screen.active) #printerStatusBanner { display: none !important; }
+    body:not(:has(#screen-settings.screen.active)) #statusStrip { display: none !important; }
+  `;
+  document.head.appendChild(style);
+
+  function initDrag() {
+    const el = document.getElementById('printerStatusBanner');
+    if (!el || el.__dragWired) return;
+    el.__dragWired = true;
+    const saved = Number(localStorage.getItem('printerBanner_left'));
+    if (!isNaN(saved) && saved > 0) {
+      el.style.left = saved + 'px';
+      el.style.transform = 'none';
+    }
+    let startX = 0, startLeft = 0, dragging = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return; // don't drag from buttons
+      dragging = true;
+      startX = e.clientX;
+      const rect = el.getBoundingClientRect();
+      startLeft = rect.left;
+      el.style.transform = 'none';
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const newLeft = Math.max(8, Math.min(window.innerWidth - el.offsetWidth - 8, startLeft + dx));
+      el.style.left = newLeft + 'px';
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { el.releasePointerCapture(e.pointerId); } catch {}
+      localStorage.setItem('printerBanner_left', parseInt(el.style.left, 10));
+    });
+  }
+  if (document.readyState !== 'loading') initDrag(); else document.addEventListener('DOMContentLoaded', initDrag);
+})();
+
 async function detectPrinterConnected() {
   const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
   try {
@@ -3211,9 +3164,7 @@ function updatePrinterUI() {
   // Update print receipt button label
   const btnContent = document.getElementById('printReceiptBtnContent');
   if (btnContent && !PRINTER.printing) {
-    btnContent.innerHTML = PRINTER.connected
-      ? '<span class="material-symbols-outlined text-xl">print</span> Print Receipt'
-      : '<span class="material-symbols-outlined text-xl">bluetooth</span> Connect & Print';
+    btnContent.innerHTML = '<span class="material-symbols-outlined text-xl">print</span> Print Receipt';
   }
 }
 
@@ -3484,57 +3435,11 @@ function goToViewfinder() {
 
 function pickMode(mode) {
   setMode(mode);
-  const tplMode = SETTINGS_CACHE.templateMode || 'open';
-  if (tplMode === 'locked') {
-    const id = SETTINGS_CACHE.activeTemplateId || 'default';
-    // 'custom' bypasses themes and uses SETTINGS_CACHE.template (Receipt Layout) as-is.
-    STATE.sessionTemplate = id === 'custom' ? null : (THEME_PRESETS.find(t => t.id === id) || null);
-    showScreen('viewfinder');
-  } else {
-    renderTemplateCards();
-    showScreen('template');
-  }
-}
-
-function pickTemplate(id) {
-  STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === id) || null;
+  const id = SETTINGS_CACHE.activeTemplateId || 'default';
+  STATE.sessionTemplate = id === 'custom' ? null : (THEME_PRESETS.find(t => t.id === id) || null);
   showScreen('viewfinder');
 }
 
-function backFromTemplate() {
-  STATE.sessionTemplate = null;
-  showScreen('mode');
-}
-
-function useCustomReceipt() {
-  // Skip the theme override; buildReceipt will use SETTINGS_CACHE.template as-is.
-  STATE.sessionTemplate = null;
-  showScreen('viewfinder');
-}
-
-function renderTemplateCards() {
-  const grid = document.getElementById('templateGrid');
-  if (!grid) return;
-  const presets = (typeof THEME_PRESETS !== 'undefined' && THEME_PRESETS.length)
-    ? THEME_PRESETS
-    : DEFAULT_THEME_PRESETS;
-  const customTile = `
-    <button type="button" class="tpl-tile" onclick="useCustomReceipt()" style="border:2px solid rgba(23,19,16,0.25);">
-      <span class="tpl-icon">✎</span>
-      <span class="tpl-label">My Receipt</span>
-      <span class="tpl-event">Custom layout</span>
-      <span class="tpl-sub">From Settings → Receipt</span>
-    </button>
-  `;
-  grid.innerHTML = customTile + presets.map(t => `
-    <button type="button" class="tpl-tile" onclick="pickTemplate('${t.id}')">
-      <span class="tpl-icon">${t.icon}</span>
-      <span class="tpl-label">${escapeHtml(t.label)}</span>
-      <span class="tpl-event">${escapeHtml(t.eventName)}</span>
-      <span class="tpl-sub">${escapeHtml(t.subtitle)}</span>
-    </button>
-  `).join('');
-}
 
 // Receipt-block list for a theme preset using its chosen layout.
 function presetToBlocks(t) {
@@ -3645,12 +3550,25 @@ const LAYOUT_PRESETS = {
     { type: 'text', text: t.footer, align: 'center' },
     { type: 'feed', lines: 2 },
   ],
+  boarding: (t) => [
+    { type: 'photo' },
+    { type: 'separator', char: '*' },
+    { type: 'text', text: 'BOARDING PASS', align: 'center', bold: true },
+    { type: 'separator', char: '-' },
+    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
+    { type: 'text', text: t.subtitle,  align: 'center' },
+    { type: 'separator', char: '-' },
+    { type: 'text', text: t.footer,    align: 'center' },
+    { type: 'separator', char: '*' },
+    { type: 'feed', lines: 2 },
+  ],
 };
 const LAYOUT_OPTIONS = [
   { id: 'classic',  label: 'Classic' },
   { id: 'minimal',  label: 'Minimal' },
   { id: 'portrait', label: 'Portrait' },
   { id: 'elegant',  label: 'Elegant' },
+  { id: 'boarding', label: 'Boarding Pass' },
 ];
 
 function layoutBlocksFor(theme) {
@@ -5408,11 +5326,15 @@ function applyBranding(s) {
   const firstLen = Math.max(1, parts[0].length);
   const fsPx = Math.max(36, Math.min(96, Math.floor(340 / (firstLen * 0.7))));
   const style = `font-size:${fsPx}px; line-height:1; display:block;`;
-  document.getElementById('idleBrand').innerHTML = rest
-    ? `<span class="font-script text-primary mb-4" style="${style}">${first}</span><span class="block">${rest}</span>`
-    : `<span class="font-script text-primary" style="${style}">${first}</span>`;
-  if (s.subtitle && s.subtitle.trim()) {
-    document.getElementById('idleSubtitle').textContent = s.subtitle.trim();
+  const idleBrandEl = document.getElementById('idleBrand');
+  if (idleBrandEl) {
+    idleBrandEl.innerHTML = rest
+      ? `<span class="font-script text-primary mb-4" style="${style}">${first}</span><span class="block">${rest}</span>`
+      : `<span class="font-script text-primary" style="${style}">${first}</span>`;
+  }
+  const idleSubtitleEl = document.getElementById('idleSubtitle');
+  if (idleSubtitleEl && s.subtitle && s.subtitle.trim()) {
+    idleSubtitleEl.textContent = s.subtitle.trim();
   }
 }
 
