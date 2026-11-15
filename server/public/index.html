@@ -879,6 +879,46 @@ tailwind.config = {
     #screen-mode .mode-tile .mt-solo { grid-template-columns: 1fr; grid-template-rows: 1fr; }
     #screen-mode .mode-tile .mt-strip { grid-template-rows: repeat(3, 1fr); max-width: 55%; margin: 0 auto; }
     #screen-mode .mode-tile .mt-grid2x2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    #screen-mode .mode-tile .mt-boarding-wrap {
+      width: 55%; display: flex; flex-direction: column; border-radius: 4px;
+      overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+    }
+    #screen-mode .mode-tile .mt-boarding-photo {
+      background: linear-gradient(135deg, #8a7a6c 0%, #5c4e42 60%, #2d241e 100%);
+      height: 52px; position: relative; overflow: hidden;
+    }
+    #screen-mode .mode-tile .mt-boarding-photo::before {
+      content: ''; position: absolute; left: 50%; top: 18%; width: 28%;
+      aspect-ratio: 1/1; background: rgba(23,19,16,0.55); border-radius: 999px; transform: translateX(-50%);
+    }
+    #screen-mode .mode-tile .mt-boarding-photo::after {
+      content: ''; position: absolute; left: 50%; bottom: -20%; width: 55%;
+      height: 55%; background: rgba(23,19,16,0.55); border-radius: 999px 999px 0 0; transform: translateX(-50%);
+    }
+    #screen-mode .mode-tile .mt-boarding-tear {
+      background: white; padding: 2px 0; display: flex; align-items: center; justify-content: center;
+      font-size: 5px; letter-spacing: 1px; color: rgba(23,19,16,0.3);
+      border-top: 1px dashed rgba(23,19,16,0.25); border-bottom: 1px dashed rgba(23,19,16,0.25);
+    }
+    #screen-mode .mode-tile .mt-boarding-stub {
+      background: white; padding: 5px 6px; display: flex; flex-direction: column; gap: 2px;
+    }
+    #screen-mode .mode-tile .mt-boarding-stub-line {
+      height: 3px; border-radius: 2px; background: rgba(23,19,16,0.15);
+    }
+    #screen-mode .mode-tile .mt-boarding-stub-line:first-child { width: 70%; }
+    #screen-mode .mode-tile .mt-boarding-stub-line:last-child { width: 50%; }
+    #screen-mode .layout-receipt-preview {
+      width: 100%; max-width: 220px; margin: 0 auto;
+      background: white; border-radius: 10px; padding: 12px;
+      box-shadow: 0 4px 20px rgba(23,19,16,0.1);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    #screen-mode .layout-receipt-label {
+      font-family: 'JetBrains Mono', monospace; font-size: 9px;
+      letter-spacing: 0.3em; text-transform: uppercase;
+      color: rgba(23,19,16,0.4); text-align: center; margin-bottom: 8px;
+    }
     #screen-mode .mode-tile .mt-label {
       font-family: 'Fraunces', serif;
       font-weight: 500;
@@ -958,57 +998,13 @@ tailwind.config = {
       <div class="mode-title">Choose Your Layout</div>
     </div>
 
-    <div class="mode-grid" id="modeGridWrap">
-      <button class="mode-tile" data-mode="single" data-cat="vertical" onclick="selectModeTile('single')">
-        <span class="mt-check">✓</span>
-        <div class="mt-preview">
-          <div class="mt-frame mt-solo">
-            <div class="mt-cell"></div>
-          </div>
-        </div>
-        <div class="mt-label">Solo</div>
-        <div class="mt-meta">
-          <span>1 photo</span>
-          <span class="mt-dot"></span>
-          <span>Classic</span>
-        </div>
-      </button>
+    <div class="mode-grid" id="modeGridWrap"></div>
 
-      <button class="mode-tile" data-mode="strip" data-cat="vertical" onclick="selectModeTile('strip')">
-        <span class="mt-check">✓</span>
-        <div class="mt-preview">
-          <div class="mt-frame mt-strip">
-            <div class="mt-cell"></div>
-            <div class="mt-cell"></div>
-            <div class="mt-cell"></div>
-          </div>
-        </div>
-        <div class="mt-label">Strip × 3</div>
-        <div class="mt-meta">
-          <span>3 photos</span>
-          <span class="mt-dot"></span>
-          <span>Vertical</span>
-        </div>
-      </button>
-
-      <button class="mode-tile" data-mode="grid" data-cat="grid" onclick="selectModeTile('grid')">
-        <span class="mt-check">✓</span>
-        <div class="mt-preview">
-          <div class="mt-frame mt-grid2x2">
-            <div class="mt-cell"></div>
-            <div class="mt-cell"></div>
-            <div class="mt-cell"></div>
-            <div class="mt-cell"></div>
-          </div>
-        </div>
-        <div class="mt-label">Grid 2×2</div>
-        <div class="mt-meta">
-          <span>4 photos</span>
-          <span class="mt-dot"></span>
-          <span>Square</span>
-        </div>
-      </button>
-
+    <div id="layoutReceiptPreviewWrap" style="display:none; width:100%; max-width:480px;">
+      <div class="layout-receipt-label">Receipt Preview</div>
+      <div class="layout-receipt-preview">
+        <div id="layoutReceiptPreviewBody"></div>
+      </div>
     </div>
 
     <div class="mode-actions">
@@ -2205,7 +2201,7 @@ tailwind.config = {
             <span class="material-symbols-outlined">sell</span>Brand
           </button>
           <button class="settings-tab" data-target="sec-themes" onclick="scrollToSettingsSection('sec-themes')">
-            <span class="material-symbols-outlined">palette</span>Themes
+            <span class="material-symbols-outlined">palette</span>Layouts
           </button>
           <button class="settings-tab" data-target="sec-capture" onclick="scrollToSettingsSection('sec-capture')">
             <span class="material-symbols-outlined">photo_camera</span>Capture
@@ -2257,7 +2253,7 @@ tailwind.config = {
         </section>
 
         <section id="sec-themes" class="settings-section flex flex-col gap-4">
-          <div class="settings-section-head">Themes</div>
+          <div class="settings-section-head">Layouts</div>
 
           <div class="bg-cream-200/50 border border-outline rounded-xl p-4 flex flex-col gap-3">
             <div>
@@ -2280,10 +2276,10 @@ tailwind.config = {
             </div>
           </div>
 
-          <p class="text-xs text-secondary">Customise the quick themes shown in the Brand tab. Edits save automatically.</p>
+          <p class="text-xs text-secondary">Configure the layouts shown in the customer session picker. Edits save automatically.</p>
           <div id="themeEditorList" class="flex flex-col gap-4"></div>
           <button type="button" class="btn-secondary text-xs mt-2" style="padding:10px 14px" onclick="resetThemesToDefaults()">
-            Reset all themes to defaults
+            Reset all layouts to defaults
           </button>
         </section>
 
@@ -3362,6 +3358,12 @@ const IDLE_AUTO_RETURN_MS = 90 * 1000;
    SCREEN ROUTING
 ════════════════════════════════════════════ */
 async function showScreen(name) {
+  if (name === 'mode') {
+    renderModeTiles();
+    const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
+    if (previewWrap) previewWrap.style.display = 'none';
+    STATE.pendingMode = null;
+  }
   STATE.currentScreen = name;
   // Track the screen we came from (for the Settings back button), excluding
   // returning-to-self and printing/idle transients we wouldn't navigate back to.
@@ -3433,9 +3435,10 @@ function goToViewfinder() {
   showScreen('mode');
 }
 
-function pickMode(mode) {
-  setMode(mode === 'boarding' ? 'single' : mode);
-  STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === mode) || null;
+function pickMode(id) {
+  const layout = THEME_PRESETS.find(t => t.id === id);
+  setMode(layout?.mode || 'single');
+  STATE.sessionTemplate = layout || null;
   showScreen('viewfinder');
 }
 
@@ -3445,27 +3448,59 @@ function presetToBlocks(t) {
   return layoutBlocksFor(t);
 }
 
+function tilePhotoPreviewHTML(layout) {
+  if (layout.layoutId === 'boarding') {
+    return `<div class="mt-boarding-wrap">
+      <div class="mt-boarding-photo"></div>
+      <div class="mt-boarding-tear">· · · · · · · ·</div>
+      <div class="mt-boarding-stub">
+        <div class="mt-boarding-stub-line"></div>
+        <div class="mt-boarding-stub-line"></div>
+      </div>
+    </div>`;
+  }
+  const mode = layout.mode || 'single';
+  if (mode === 'strip') return `<div class="mt-frame mt-strip"><div class="mt-cell"></div><div class="mt-cell"></div><div class="mt-cell"></div></div>`;
+  if (mode === 'grid')  return `<div class="mt-frame mt-grid2x2"><div class="mt-cell"></div><div class="mt-cell"></div><div class="mt-cell"></div><div class="mt-cell"></div></div>`;
+  return `<div class="mt-frame mt-solo"><div class="mt-cell"></div></div>`;
+}
+
+function photoCountLabel(layout) {
+  const mode = layout.mode || 'single';
+  return mode === 'grid' ? '4 photos' : mode === 'strip' ? '3 photos' : '1 photo';
+}
+
+function renderModeTiles() {
+  const wrap = document.getElementById('modeGridWrap');
+  if (!wrap) return;
+  THEME_PRESETS = loadThemePresets();
+  wrap.innerHTML = THEME_PRESETS.map(layout => `
+    <button class="mode-tile" data-mode="${layout.id}" onclick="selectModeTile('${layout.id}')">
+      <span class="mt-check">✓</span>
+      <div class="mt-preview">${tilePhotoPreviewHTML(layout)}</div>
+      <div class="mt-label">${escapeHtml(layout.label)}</div>
+      <div class="mt-meta"><span>${photoCountLabel(layout)}</span></div>
+    </button>
+  `).join('');
+}
+
 function selectModeTile(mode) {
   STATE.pendingMode = mode;
   document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => {
     t.classList.toggle('selected', t.dataset.mode === mode);
   });
-  const nextBtn = document.getElementById('modeNextBtn');
-  if (nextBtn) nextBtn.disabled = false;
+  document.getElementById('modeNextBtn').disabled = false;
+  const layout = THEME_PRESETS.find(t => t.id === mode);
+  const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
+  if (layout && previewWrap) {
+    previewWrap.style.display = '';
+    renderReceiptPreview('layoutReceiptPreviewBody', { blocks: layoutBlocksFor(layout) });
+  }
 }
 
 function confirmModePick() {
   if (!STATE.pendingMode) return;
   pickMode(STATE.pendingMode);
-}
-
-function filterModeTiles(cat) {
-  document.querySelectorAll('#screen-mode .mode-pill').forEach(p => {
-    p.classList.toggle('active', p.textContent.trim().toLowerCase() === cat || (cat === 'all' && p.textContent.trim().toLowerCase() === 'all'));
-  });
-  document.querySelectorAll('#modeGridWrap .mode-tile').forEach(t => {
-    t.style.display = (cat === 'all' || t.dataset.cat === cat) ? '' : 'none';
-  });
 }
 
 function resetToIdle() {
@@ -3503,10 +3538,10 @@ function setActiveSettingsTab(id) {
 
 /* ── Event theme presets ──────────────────── */
 const DEFAULT_THEME_PRESETS = [
-  { id: 'solo',     label: 'Solo',         icon: '✦', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'strip',    label: 'Strip',        icon: '☰', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'grid',     label: 'Grid',         icon: '⊞', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'boarding', label: 'Boarding Pass',icon: '✈', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'boarding' },
+  { id: 'solo',     label: 'Solo',         icon: '✦', mode: 'single', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'strip',    label: 'Strip',        icon: '☰', mode: 'strip',  eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'grid',     label: 'Grid',         icon: '⊞', mode: 'grid',   eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'boarding', label: 'Boarding Pass',icon: '✈', mode: 'single', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'boarding' },
 ];
 
 // Receipt layouts — each returns a block array given a theme preset.
@@ -3707,6 +3742,12 @@ function renderThemeEditor() {
         <option value="0" ${t.border===0?'selected':''}>None</option>
         <option value="1" ${t.border===1?'selected':''}>Classic</option>
         <option value="2" ${t.border===2?'selected':''}>Polaroid</option>
+      </select>
+      <label class="theme-ed-flabel">Photo Mode</label>
+      <select class="theme-ed-input" onchange="updateThemeField(${i}, 'mode', this.value)">
+        <option value="single" ${(t.mode||'single')==='single'?'selected':''}>Single (1 photo)</option>
+        <option value="strip"  ${(t.mode||'single')==='strip' ?'selected':''}>Strip (3 photos)</option>
+        <option value="grid"   ${(t.mode||'single')==='grid'  ?'selected':''}>Grid (4 photos)</option>
       </select>
       <label class="theme-ed-flabel">Receipt Layout</label>
       <select class="theme-ed-input" onchange="updateThemeField(${i}, 'layoutId', this.value)">
