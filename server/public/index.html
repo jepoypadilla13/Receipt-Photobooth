@@ -2685,7 +2685,12 @@ const STATE = {
 };
 
 function applySessionTemplate(s) {
-  return s;
+  if (!STATE.sessionTemplate?.id) return s;
+  const customs = loadReceiptCustoms();
+  const saved = customs[STATE.sessionTemplate.id];
+  if (Array.isArray(saved) && saved.length) return { ...s, template: saved };
+  // No custom blocks saved for this layout — generate from preset using brand text.
+  return { ...s, template: layoutBlocksFor({ ...s, layoutId: STATE.sessionTemplate.layoutId || 'classic' }) };
 }
 
 /* ════════════════════════════════════════════
@@ -3498,10 +3503,12 @@ function selectModeTile(mode) {
   const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
   if (layout && previewWrap) {
     previewWrap.style.display = '';
-    renderReceiptPreview('layoutReceiptPreviewBody', {
-      blocks: Array.isArray(TEMPLATE_DRAFT) && TEMPLATE_DRAFT.length ? TEMPLATE_DRAFT : (SETTINGS_CACHE.template || []),
-      photoMode: layout.mode || 'single',
-    });
+    const customs = loadReceiptCustoms();
+    const saved = customs[layout.id];
+    const blocks = Array.isArray(saved) && saved.length
+      ? saved
+      : layoutBlocksFor({ ...SETTINGS_CACHE, layoutId: layout.layoutId || 'classic' });
+    renderReceiptPreview('layoutReceiptPreviewBody', { blocks, photoMode: layout.mode || 'single' });
   }
 }
 
@@ -3588,15 +3595,22 @@ const LAYOUT_PRESETS = {
     { type: 'feed', lines: 2 },
   ],
   boarding: (t) => [
+    { type: 'text', text: t.eventName || 'EVENT', align: 'center', bold: true, double: true },
+    { type: 'text', text: t.subtitle || '', align: 'center' },
+    { type: 'separator', char: '-' },
     { type: 'photo' },
-    { type: 'separator', char: '*' },
-    { type: 'text', text: 'BOARDING PASS', align: 'center', bold: true },
     { type: 'separator', char: '-' },
-    { type: 'text', text: t.eventName, align: 'center', bold: true, double: true },
-    { type: 'text', text: t.subtitle,  align: 'center' },
+    { type: 'text', text: 'BOARDING PASS', align: 'center', bold: true, double: true },
     { type: 'separator', char: '-' },
-    { type: 'text', text: t.footer,    align: 'center' },
+    { type: 'text', text: 'FROM: ______  →  TO: ______', align: 'left' },
+    { type: 'text', text: 'FLIGHT: ______  GATE: ___', align: 'left' },
+    { type: 'text', text: 'DATE: ___________', align: 'left' },
+    { type: 'text', text: 'SEAT: ___  ZONE: _  BOARDING: __:__', align: 'left' },
+    { type: 'separator', char: '-' },
+    { type: 'text', text: 'PASSENGER:', align: 'left' },
+    { type: 'text', text: '__________________', align: 'center', bold: true },
     { type: 'separator', char: '*' },
+    { type: 'text', text: t.footer || '', align: 'center' },
     { type: 'feed', lines: 2 },
   ],
 };
@@ -5270,7 +5284,7 @@ function populateReceiptQuickTheme() {
     ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
   const customOpt = `<option value="custom">Custom — your own layout</option>`;
   sel.innerHTML = customOpt + presets.map(t =>
-    `<option value="${t.id}">${escapeHtml(t.label)} — ${escapeHtml(t.eventName)}</option>`
+    `<option value="${t.id}">${escapeHtml(t.label)}</option>`
   ).join('');
   sel.value = RECEIPT_CURRENT_THEME;
 }
@@ -5295,7 +5309,13 @@ function applyReceiptQuickTheme(themeId) {
       ? THEME_PRESETS : DEFAULT_THEME_PRESETS;
     const t = presets.find(p => p.id === themeId);
     if (!t) return;
-    TEMPLATE_DRAFT = layoutBlocksFor(t);
+    const brand = {
+      eventName: document.getElementById('eventName')?.value || SETTINGS_CACHE.eventName || '',
+      subtitle: document.getElementById('subtitle')?.value || SETTINGS_CACHE.subtitle || '',
+      footer: document.getElementById('footer')?.value || SETTINGS_CACHE.footer || '',
+      layoutId: t.layoutId || 'classic',
+    };
+    TEMPLATE_DRAFT = layoutBlocksFor(brand);
   }
   renderBlockList();
   if (typeof renderTemplatePreview === 'function') renderTemplatePreview();
@@ -5637,10 +5657,12 @@ function openLayoutPreviewModal(layoutId) {
   const layout = THEME_PRESETS.find(t => t.id === layoutId);
   if (!layout) return;
   document.getElementById('layoutPreviewModalTitle').textContent = layout.label;
-  renderReceiptPreview('layoutPreviewModalBody', {
-    blocks: Array.isArray(TEMPLATE_DRAFT) && TEMPLATE_DRAFT.length ? TEMPLATE_DRAFT : (SETTINGS_CACHE.template || []),
-    photoMode: layout.mode || 'single',
-  });
+  const customs = loadReceiptCustoms();
+  const saved = customs[layoutId];
+  const blocks = Array.isArray(saved) && saved.length
+    ? saved
+    : layoutBlocksFor({ ...SETTINGS_CACHE, layoutId: layout.layoutId || 'classic' });
+  renderReceiptPreview('layoutPreviewModalBody', { blocks, photoMode: layout.mode || 'single' });
   document.getElementById('layoutPreviewModal').style.display = 'flex';
 }
 function closeLayoutPreviewModal() {
