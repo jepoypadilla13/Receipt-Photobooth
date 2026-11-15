@@ -5621,9 +5621,8 @@ function openCustomLayoutModal() {
   const modal = document.getElementById('customLayoutModal');
   const content = document.getElementById('customLayoutModalContent');
   const editor = document.getElementById('sec-receipt');
-  const sentinel = document.getElementById('sec-receipt-sentinel');
-  sentinel.parentNode.insertBefore(editor, sentinel);  // ensure it's next to sentinel first
   content.appendChild(editor);
+  editor.style.display = '';
   modal.style.display = 'flex';
   renderBlockList();
 }
