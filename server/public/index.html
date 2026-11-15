@@ -2676,11 +2676,7 @@ function applySessionTemplate(s) {
   const t = STATE.sessionTemplate;
   return {
     ...s,
-    eventName: t.eventName,
-    subtitle: t.subtitle,
-    footer: t.footer,
-    // Use the theme's chosen layout for the receipt structure.
-    template: layoutBlocksFor(t),
+    template: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
   };
 }
 
@@ -3494,7 +3490,10 @@ function selectModeTile(mode) {
   const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
   if (layout && previewWrap) {
     previewWrap.style.display = '';
-    renderReceiptPreview('layoutReceiptPreviewBody', { blocks: layoutBlocksFor(layout) });
+    const s = SETTINGS_CACHE;
+    renderReceiptPreview('layoutReceiptPreviewBody', {
+      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: layout.layoutId }),
+    });
   }
 }
 
@@ -3538,10 +3537,10 @@ function setActiveSettingsTab(id) {
 
 /* ── Event theme presets ──────────────────── */
 const DEFAULT_THEME_PRESETS = [
-  { id: 'solo',     label: 'Solo',         icon: '✦', mode: 'single', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'strip',    label: 'Strip',        icon: '☰', mode: 'strip',  eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'grid',     label: 'Grid',         icon: '⊞', mode: 'grid',   eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
-  { id: 'boarding', label: 'Boarding Pass',icon: '✈', mode: 'single', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'boarding' },
+  { id: 'solo',     label: 'Solo',         icon: '✦', mode: 'single', layoutId: 'classic'  },
+  { id: 'strip',    label: 'Strip',        icon: '☰', mode: 'strip',  layoutId: 'classic'  },
+  { id: 'grid',     label: 'Grid',         icon: '⊞', mode: 'grid',   layoutId: 'classic'  },
+  { id: 'boarding', label: 'Boarding Pass',icon: '✈', mode: 'single', layoutId: 'boarding' },
 ];
 
 // Receipt layouts — each returns a block array given a theme preset.
@@ -3606,7 +3605,7 @@ function layoutBlocksFor(theme) {
   return fn(theme || {});
 }
 
-const THEMES_KEY = 'photobooth_themes_v2';
+const THEMES_KEY = 'photobooth_themes_v3';
 
 function loadThemePresets() {
   try {
@@ -3726,23 +3725,8 @@ function renderThemeEditor() {
         <input type="text" value="${escapeHtml(t.label)}"
                class="theme-ed-label flex-1" data-field="label"
                oninput="updateThemeField(${i}, 'label', this.value)"
-               placeholder="Theme label"/>
+               placeholder="Layout label"/>
       </div>
-      <label class="theme-ed-flabel">Event Name</label>
-      <input type="text" value="${escapeHtml(t.eventName)}" class="theme-ed-input"
-             oninput="updateThemeField(${i}, 'eventName', this.value)"/>
-      <label class="theme-ed-flabel">Subtitle</label>
-      <input type="text" value="${escapeHtml(t.subtitle)}" class="theme-ed-input"
-             oninput="updateThemeField(${i}, 'subtitle', this.value)"/>
-      <label class="theme-ed-flabel">Footer</label>
-      <input type="text" value="${escapeHtml(t.footer)}" class="theme-ed-input"
-             oninput="updateThemeField(${i}, 'footer', this.value)"/>
-      <label class="theme-ed-flabel">Photo Border</label>
-      <select class="theme-ed-input" onchange="updateThemeField(${i}, 'border', Number(this.value))">
-        <option value="0" ${t.border===0?'selected':''}>None</option>
-        <option value="1" ${t.border===1?'selected':''}>Classic</option>
-        <option value="2" ${t.border===2?'selected':''}>Polaroid</option>
-      </select>
       <label class="theme-ed-flabel">Photo Mode</label>
       <select class="theme-ed-input" onchange="updateThemeField(${i}, 'mode', this.value)">
         <option value="single" ${(t.mode||'single')==='single'?'selected':''}>Single (1 photo)</option>
@@ -3758,7 +3742,10 @@ function renderThemeEditor() {
     </div>
   `).join('');
   THEME_PRESETS.forEach(t => {
-    renderReceiptPreview('themePreview-' + t.id, { blocks: presetToBlocks(t) });
+    const s = SETTINGS_CACHE;
+    renderReceiptPreview('themePreview-' + t.id, {
+      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
+    });
   });
 }
 
@@ -3770,7 +3757,10 @@ function updateThemeField(idx, field, value) {
   // Live update that theme's preview in the editor
   const t = THEME_PRESETS[idx];
   if (t && document.getElementById('themePreview-' + t.id)) {
-    renderReceiptPreview('themePreview-' + t.id, { blocks: presetToBlocks(t) });
+    const s = SETTINGS_CACHE;
+    renderReceiptPreview('themePreview-' + t.id, {
+      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
+    });
   }
 }
 
