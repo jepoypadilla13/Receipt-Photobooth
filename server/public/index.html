@@ -3434,9 +3434,8 @@ function goToViewfinder() {
 }
 
 function pickMode(mode) {
-  setMode(mode);
-  const id = SETTINGS_CACHE.activeTemplateId || 'default';
-  STATE.sessionTemplate = id === 'custom' ? null : (THEME_PRESETS.find(t => t.id === id) || null);
+  setMode(mode === 'boarding' ? 'single' : mode);
+  STATE.sessionTemplate = THEME_PRESETS.find(t => t.id === mode) || null;
   showScreen('viewfinder');
 }
 
@@ -3504,14 +3503,10 @@ function setActiveSettingsTab(id) {
 
 /* ── Event theme presets ──────────────────── */
 const DEFAULT_THEME_PRESETS = [
-  { id: 'default',    label: 'Default',    icon: '✦', eventName: 'Sulyap',             subtitle: 'Snap it · Keep it',       footer: 'Thanks for the memory', border: 0, layoutId: 'classic' },
-  { id: 'wedding',    label: 'Wedding',    icon: '♥', eventName: 'Mr. & Mrs.',         subtitle: 'Forever · Est. 2026',    footer: 'Love is in the air — and on this receipt', border: 1, layoutId: 'elegant' },
-  { id: 'birthday',   label: 'Birthday',   icon: '✺', eventName: 'Happy Birthday',     subtitle: 'One year wiser',          footer: 'Make a wish — then blow it out', border: 0, layoutId: 'classic' },
-  { id: 'babyshower', label: 'Baby Shower',icon: '✿', eventName: 'Oh Baby!',           subtitle: 'A sprinkle of joy',       footer: 'Love & little footprints', border: 1, layoutId: 'portrait' },
-  { id: 'cafe',       label: 'Cafe',       icon: '☕', eventName: 'The Cafe',           subtitle: 'Pour · Sip · Stay',       footer: 'Come back soon', border: 0, layoutId: 'minimal' },
-  { id: 'christmas',  label: 'Christmas',  icon: '❆', eventName: 'Christmas Memories', subtitle: 'Season of warmth',        footer: 'Wishing you joy & cheer', border: 1, layoutId: 'elegant' },
-  { id: 'halloween',  label: 'Halloween',  icon: '✦', eventName: 'Trick or Click',     subtitle: 'Spooky Season',           footer: 'Thanks for the scares', border: 1, layoutId: 'classic' },
-  { id: 'newyear',    label: 'New Year',   icon: '✧', eventName: 'New Year, New Memories', subtitle: 'Est. 2026',           footer: "Here's to another year", border: 0, layoutId: 'elegant' },
+  { id: 'solo',     label: 'Solo',         icon: '✦', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'strip',    label: 'Strip',        icon: '☰', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'grid',     label: 'Grid',         icon: '⊞', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'classic'  },
+  { id: 'boarding', label: 'Boarding Pass',icon: '✈', eventName: 'Sulyap', subtitle: 'Snap it · Keep it', footer: 'Thanks for the memory', border: 0, layoutId: 'boarding' },
 ];
 
 // Receipt layouts — each returns a block array given a theme preset.
@@ -3576,7 +3571,7 @@ function layoutBlocksFor(theme) {
   return fn(theme || {});
 }
 
-const THEMES_KEY = 'photobooth_themes_v1';
+const THEMES_KEY = 'photobooth_themes_v2';
 
 function loadThemePresets() {
   try {
