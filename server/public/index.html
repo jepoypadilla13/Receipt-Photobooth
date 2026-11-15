@@ -5598,7 +5598,11 @@ renderPinStatus();
       <div style="font-family:'Fraunces',serif;font-size:22px;font-weight:500;color:#171310;">Custom Layout</div>
       <button onclick="closeCustomLayoutModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:rgba(23,19,16,0.5);line-height:1;">✕</button>
     </div>
-    <div id="customLayoutModalContent" style="padding:20px 24px 28px;"></div>
+    <div id="customLayoutModalContent" style="padding:20px 24px 0;"></div>
+    <div style="padding:16px 24px 24px;border-top:1px solid rgba(23,19,16,0.1);display:flex;gap:10px;margin-top:8px;">
+      <button onclick="closeCustomLayoutModal()" style="flex:1;padding:14px;border-radius:999px;border:1.5px solid rgba(23,19,16,0.3);background:transparent;font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;cursor:pointer;color:#171310;">Cancel</button>
+      <button onclick="saveSettings();closeCustomLayoutModal()" style="flex:1.4;padding:14px;border-radius:999px;border:0;background:#171310;color:#fdfaf2;font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:0.2em;text-transform:uppercase;cursor:pointer;">Save</button>
+    </div>
   </div>
 </div>
 
