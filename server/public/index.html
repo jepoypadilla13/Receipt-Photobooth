@@ -5046,7 +5046,7 @@ function renderReceiptPreview(targetId, options = {}) {
     if (b.type === 'photo') {
       return photoUrl
         ? `<div class="w-full bg-cream-200 my-1 overflow-hidden"><img class="w-full object-contain" src="${photoUrl}" alt=""/></div>`
-        : `<div class="w-full bg-cream-200 my-1" style="aspect-ratio:1/1;"></div>`;
+        : `<div class="w-full bg-cream-200 my-1" style="height:80px;"></div>`;
     }
     if (b.type === 'logo') {
       return `<div class="w-full flex justify-center my-1">
