@@ -3503,9 +3503,9 @@ function selectModeTile(mode) {
   const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
   if (layout && previewWrap) {
     previewWrap.style.display = '';
-    const s = SETTINGS_CACHE;
     renderReceiptPreview('layoutReceiptPreviewBody', {
-      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: layout.layoutId }),
+      blocks: Array.isArray(TEMPLATE_DRAFT) && TEMPLATE_DRAFT.length ? TEMPLATE_DRAFT : (SETTINGS_CACHE.template || []),
+      photoMode: layout.mode || 'single',
     });
   }
 }
@@ -5641,14 +5641,12 @@ function closeCustomLayoutModal() {
 function openLayoutPreviewModal(layoutId) {
   const layout = THEME_PRESETS.find(t => t.id === layoutId);
   if (!layout) return;
-  const s = SETTINGS_CACHE;
   document.getElementById('layoutPreviewModalTitle').textContent = layout.label;
   renderReceiptPreview('layoutPreviewModalBody', {
-    blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: layout.layoutId }),
+    blocks: Array.isArray(TEMPLATE_DRAFT) && TEMPLATE_DRAFT.length ? TEMPLATE_DRAFT : (SETTINGS_CACHE.template || []),
     photoMode: layout.mode || 'single',
   });
-  const modal = document.getElementById('layoutPreviewModal');
-  modal.style.display = 'flex';
+  document.getElementById('layoutPreviewModal').style.display = 'flex';
 }
 function closeLayoutPreviewModal() {
   document.getElementById('layoutPreviewModal').style.display = 'none';
