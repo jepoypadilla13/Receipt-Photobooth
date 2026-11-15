@@ -5044,9 +5044,9 @@ function renderReceiptPreview(targetId, options = {}) {
   const dashCount = paperWidth >= 576 ? 32 : 24;
   const html = blocks.map(b => {
     if (b.type === 'photo') {
-      return `<div class="w-full bg-cream-200 my-1 overflow-hidden">
-        <img class="w-full object-contain" src="${photoUrl || ''}" alt=""/>
-      </div>`;
+      return photoUrl
+        ? `<div class="w-full bg-cream-200 my-1 overflow-hidden"><img class="w-full object-contain" src="${photoUrl}" alt=""/></div>`
+        : `<div class="w-full bg-cream-200 my-1" style="aspect-ratio:1/1;"></div>`;
     }
     if (b.type === 'logo') {
       return `<div class="w-full flex justify-center my-1">
