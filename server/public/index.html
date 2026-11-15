@@ -3738,31 +3738,14 @@ function renderThemeEditor() {
       <select class="theme-ed-input" onchange="updateThemeField(${i}, 'layoutId', this.value)">
         ${LAYOUT_OPTIONS.map(o => `<option value="${o.id}" ${(t.layoutId||'classic')===o.id?'selected':''}>${o.label}</option>`).join('')}
       </select>
-      <label class="theme-ed-flabel mt-3">Preview</label>
-      <div class="theme-ed-preview font-mono" id="themePreview-${t.id}"></div>
     </div>
   `).join('');
-  THEME_PRESETS.forEach(t => {
-    const s = SETTINGS_CACHE;
-    renderReceiptPreview('themePreview-' + t.id, {
-      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
-    });
-  });
 }
 
 function updateThemeField(idx, field, value) {
   THEME_PRESETS[idx][field] = value;
   saveThemePresets(THEME_PRESETS);
-  // Live update the chip row in Brand tab
   renderThemePresets();
-  // Live update that theme's preview in the editor
-  const t = THEME_PRESETS[idx];
-  if (t && document.getElementById('themePreview-' + t.id)) {
-    const s = SETTINGS_CACHE;
-    renderReceiptPreview('themePreview-' + t.id, {
-      blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
-    });
-  }
 }
 
 function resetThemesToDefaults() {
