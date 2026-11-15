@@ -2685,12 +2685,7 @@ const STATE = {
 };
 
 function applySessionTemplate(s) {
-  if (!STATE.sessionTemplate) return s;
-  const t = STATE.sessionTemplate;
-  return {
-    ...s,
-    template: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: t.layoutId }),
-  };
+  return s;
 }
 
 /* ════════════════════════════════════════════
