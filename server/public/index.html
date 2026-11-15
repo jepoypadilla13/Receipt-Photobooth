@@ -3726,6 +3726,7 @@ function renderThemeEditor() {
                class="theme-ed-label flex-1" data-field="label"
                oninput="updateThemeField(${i}, 'label', this.value)"
                placeholder="Layout label"/>
+        <button type="button" onclick="openLayoutPreviewModal('${t.id}')" style="background:rgba(23,19,16,0.07);border:none;border-radius:8px;padding:6px 10px;font-size:11px;font-family:'JetBrains Mono',monospace;letter-spacing:0.1em;cursor:pointer;color:rgba(23,19,16,0.6);white-space:nowrap;">Preview</button>
       </div>
       <label class="theme-ed-flabel">Photo Mode</label>
       <select class="theme-ed-input" onchange="updateThemeField(${i}, 'mode', this.value)">
@@ -5044,9 +5045,11 @@ function renderReceiptPreview(targetId, options = {}) {
   const dashCount = paperWidth >= 576 ? 32 : 24;
   const html = blocks.map(b => {
     if (b.type === 'photo') {
-      return photoUrl
-        ? `<div class="w-full bg-cream-200 my-1 overflow-hidden"><img class="w-full object-contain" src="${photoUrl}" alt=""/></div>`
-        : `<div class="w-full bg-cream-200 my-1" style="height:80px;"></div>`;
+      if (photoUrl) return `<div class="w-full bg-cream-200 my-1 overflow-hidden"><img class="w-full object-contain" src="${photoUrl}" alt=""/></div>`;
+      const photoMode = options.photoMode || 'single';
+      if (photoMode === 'grid') return `<div class="w-full my-1" style="display:grid;grid-template-columns:1fr 1fr;gap:2px;">${'<div class="bg-cream-200" style="aspect-ratio:1/1;"></div>'.repeat(4)}</div>`;
+      if (photoMode === 'strip') return `<div class="w-full my-1" style="display:flex;flex-direction:column;gap:2px;">${'<div class="bg-cream-200" style="height:52px;"></div>'.repeat(3)}</div>`;
+      return `<div class="w-full bg-cream-200 my-1" style="height:80px;"></div>`;
     }
     if (b.type === 'logo') {
       return `<div class="w-full flex justify-center my-1">
@@ -5590,6 +5593,38 @@ updateStatusStrip();
 updateQueueIndicator();
 syncNow();
 renderPinStatus();
+</script>
+
+<!-- Layout preview modal -->
+<div id="layoutPreviewModal" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(23,19,16,0.55);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:24px;" onclick="closeLayoutPreviewModal()">
+  <div style="background:#fdfaf2;border-radius:16px;padding:24px;width:100%;max-width:280px;max-height:90vh;overflow-y:auto;" onclick="event.stopPropagation()">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <div id="layoutPreviewModalTitle" style="font-family:'Fraunces',serif;font-size:20px;font-weight:500;color:#171310;"></div>
+      <button onclick="closeLayoutPreviewModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:rgba(23,19,16,0.5);line-height:1;">✕</button>
+    </div>
+    <div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:0.2em;text-transform:uppercase;color:rgba(23,19,16,0.4);margin-bottom:8px;">Receipt Preview</div>
+    <div style="background:white;border-radius:8px;padding:12px;font-family:'JetBrains Mono',monospace;">
+      <div id="layoutPreviewModalBody"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+function openLayoutPreviewModal(layoutId) {
+  const layout = THEME_PRESETS.find(t => t.id === layoutId);
+  if (!layout) return;
+  const s = SETTINGS_CACHE;
+  document.getElementById('layoutPreviewModalTitle').textContent = layout.label;
+  renderReceiptPreview('layoutPreviewModalBody', {
+    blocks: layoutBlocksFor({ eventName: s.eventName, subtitle: s.subtitle, footer: s.footer, layoutId: layout.layoutId }),
+    photoMode: layout.mode || 'single',
+  });
+  const modal = document.getElementById('layoutPreviewModal');
+  modal.style.display = 'flex';
+}
+function closeLayoutPreviewModal() {
+  document.getElementById('layoutPreviewModal').style.display = 'none';
+}
 </script>
 </body>
 </html>
