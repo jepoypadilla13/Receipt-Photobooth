@@ -313,26 +313,30 @@ app.get('/p/:id/download', async (req, res) => {
 });
 
 // Bulk download: POST /gallery/download with { ids: [...] } → ZIP of receipt PNGs.
-app.post('/gallery/download', express.json(), async (req, res) => {
+app.post('/gallery/download', async (req, res) => {
   try {
     const all = readPhotosIndex();
-    const ids = Array.isArray(req.body.ids) ? req.body.ids : all.map(e => e.id);
+    const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : all.map(e => e.id);
     const entries = ids.map(id => all.find(e => e.id === id)).filter(Boolean);
     if (!entries.length) return res.status(400).send('No entries found');
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', 'attachment; filename="receipts.zip"');
 
-    const archive = archiver('zip', { zlib: { level: 6 } });
+    const archive = archiver('zip', { zlib: { level: 1 } });
+
+    archive.on('error', err => { if (!res.headersSent) res.status(500).send(err.message); });
     archive.pipe(res);
 
     for (const entry of entries) {
-      const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
-      const buf = await generateReceiptPng(entry);
-      archive.append(buf, { name: `receipt-${receiptNum}.png` });
+      try {
+        const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
+        const buf = await generateReceiptPng(entry);
+        archive.append(buf, { name: `receipt-${receiptNum}.png` });
+      } catch (_) { /* skip failed entries */ }
     }
 
-    await archive.finalize();
+    archive.finalize();
   } catch (err) {
     if (!res.headersSent) res.status(500).send(err.message);
   }
