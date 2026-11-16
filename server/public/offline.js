@@ -260,94 +260,259 @@
     return canvasToBlob(canvas);
   }
 
-  // Renders all receipt blocks onto a portrait canvas, rotates 90° clockwise,
-  // dithers the result, and returns a single raster ESC/POS byte block.
-  // Used exclusively for the boarding pass layout so it prints landscape.
+  // Custom portrait boarding-pass canvas layout (matches the printed ticket design).
+  // No rotation — the "BOARDING PASS" label is drawn rotated inline on the right column.
   async function buildBoardingPassReceipt(photoBlob, settings, logoBlob) {
-    const paperWidth = normalizePaperWidth(settings.paperWidth);
-    const threshold  = settings.connectionMode === 'usb' ? 105 : 125;
-    const blocks = (Array.isArray(settings.template) && settings.template.length)
-      ? settings.template : defaultTemplate(settings);
+    const W         = normalizePaperWidth(settings.paperWidth);
+    const threshold = settings.connectionMode === 'usb' ? 105 : 125;
 
-    const W      = paperWidth;
-    const H_MAX  = 1800;
-    const PAD    = Math.round(W * 0.038); // ~22px @ 576
-    const USABLE = W - PAD * 2;
-    const SZ_N   = Math.round(W * 0.031); // ~18px normal
-    const SZ_L   = Math.round(W * 0.050); // ~29px double/large
-    const LH_N   = Math.round(SZ_N * 1.45);
-    const LH_L   = Math.round(SZ_L * 1.45);
-    const FONT   = '"JetBrains Mono", "Courier New", monospace';
+    const PAD  = Math.round(W * 0.038);
+    const xs   = Math.round(W * 0.021);
+    const sm   = Math.round(W * 0.026);
+    const md   = Math.round(W * 0.031);
+    const lg   = Math.round(W * 0.042);
+    const xl   = Math.round(W * 0.056);
+    const xxl  = Math.round(W * 0.083);
+    const MONO = '"JetBrains Mono", "Courier New", monospace';
 
-    const canvas = document.createElement('canvas');
+    const fromCode  = settings.boardingFrom      || 'BCD';
+    const toCode    = settings.boardingTo        || 'MNL';
+    const flight    = settings.boardingFlight    || 'SY 001';
+    const gate      = settings.boardingGate      || 'B4';
+    const seat      = settings.boardingSeat      || '12A';
+    const dateStr   = settings.boardingDate      || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase();
+    const passenger = settings.boardingPassenger || 'GUEST';
+    const eventName = (settings.eventName || '').toUpperCase();
+    const subtitle  = (settings.subtitle  || '').toUpperCase();
+
+    const canvas  = document.createElement('canvas');
     canvas.width  = W;
-    canvas.height = H_MAX;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.height = 2400;
+    const ctx     = canvas.getContext('2d', { willReadFrequently: true });
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, W, H_MAX);
+    ctx.fillRect(0, 0, W, 2400);
+    ctx.textBaseline = 'top';
 
-    let y = PAD;
+    let y = 0;
 
-    const photoImg = photoBlob ? await loadImage(photoBlob) : null;
-    let   logoImg  = null;
-    if (logoBlob) { try { logoImg = await loadImage(logoBlob); } catch {} }
-
-    for (const b of blocks) {
-      if (b.type === 'text') {
-        const sz   = b.double ? SZ_L : SZ_N;
-        const lh   = b.double ? LH_L : LH_N;
-        ctx.font      = `${b.bold ? '700' : '400'} ${sz}px ${FONT}`;
-        ctx.fillStyle = '#1a1a1a';
-        ctx.textAlign = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
-        const tx = b.align === 'left' ? PAD : b.align === 'right' ? W - PAD : W / 2;
-        ctx.fillText(b.text || '', tx, y + sz);
-        y += lh;
-      } else if (b.type === 'separator') {
-        const ch = (b.char || '-').slice(0, 1);
-        ctx.font      = `400 ${SZ_N}px ${FONT}`;
-        ctx.fillStyle = 'rgba(26,26,26,0.5)';
-        ctx.textAlign = 'left';
-        const cw    = ctx.measureText(ch).width || (SZ_N * 0.6);
-        const count = Math.max(1, Math.floor(USABLE / cw));
-        ctx.fillText(ch.repeat(count), PAD, y + SZ_N);
-        ctx.fillStyle = '#1a1a1a';
-        y += LH_N;
-      } else if (b.type === 'feed') {
-        y += (Math.max(1, Math.min(8, Number(b.lines) || 1))) * 10;
-      } else if (b.type === 'photo') {
-        if (photoImg) {
-          const iw = photoImg.width  || photoImg.naturalWidth  || 1;
-          const ih = photoImg.height || photoImg.naturalHeight || 1;
-          const ph = Math.round(USABLE * ih / iw);
-          ctx.drawImage(photoImg, PAD, y, USABLE, ph);
-          y += ph + PAD;
-        }
-      } else if (b.type === 'logo') {
-        if (logoImg) {
-          const lh2 = Math.round(W * 0.1);
-          const lw2 = Math.round(lh2 * ((logoImg.width || logoImg.naturalWidth || 1) / (logoImg.height || logoImg.naturalHeight || 1)));
-          ctx.drawImage(logoImg, (W - lw2) / 2, y, lw2, lh2);
-          y += lh2 + 4;
-        }
+    function drawBarcode(bx, top, bW, bH) {
+      let seed = 0x1337beef;
+      const lcg = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 0xffffffff; };
+      ctx.fillStyle = '#000';
+      let x = bx;
+      while (x < bx + bW) {
+        const barW = Math.max(1, Math.round(lcg() * 4));
+        const gap  = Math.max(1, Math.round(lcg() * 2));
+        ctx.fillRect(x, top, barW, bH);
+        x += barW + gap;
       }
     }
 
-    y += PAD; // bottom margin
-    const contentH = Math.min(y, H_MAX);
+    function dashedLine(lineY) {
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth   = 1;
+      ctx.beginPath();
+      ctx.moveTo(sm + 4, lineY);
+      ctx.lineTo(W, lineY);
+      ctx.stroke();
+      ctx.restore();
+      ctx.font         = `400 ${sm}px ${MONO}`;
+      ctx.fillStyle    = '#000';
+      ctx.textAlign    = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✂', 2, lineY);
+      ctx.textBaseline = 'top';
+    }
 
-    // Rotate 90° clockwise: portrait (W × contentH) → landscape (contentH × W)
-    const rotated = document.createElement('canvas');
-    rotated.width  = contentH;
-    rotated.height = W;
-    const rctx = rotated.getContext('2d');
-    rctx.translate(contentH, 0);
-    rctx.rotate(Math.PI / 2);
-    rctx.drawImage(canvas, 0, 0, W, contentH, 0, 0, W, contentH);
+    function rotText(text, cx, cy, sz, bold) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-Math.PI / 2);
+      ctx.font         = `${bold ? '700' : '400'} ${sz}px ${MONO}`;
+      ctx.fillStyle    = '#000';
+      ctx.textAlign    = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 0, 0);
+      ctx.restore();
+    }
 
-    const rotatedBlob = await canvasToBlob(rotated);
-    // Must pass W (paper width = 576), not contentH — the printer's raster line
-    // width is fixed at the physical paper width regardless of rotation.
-    const rasterBytes = await ditherToBitmapBytes(rotatedBlob, W, threshold);
+    // ── 1. HEADER ──
+    y += PAD;
+    ctx.textAlign = 'center';
+
+    ctx.font = `400 ${xs}px ${MONO}`;
+    ctx.fillStyle = '#000';
+    ctx.fillText('THE', W / 2, y);
+    y += xs + 2;
+
+    ctx.font = `700 italic ${xxl}px ${MONO}`;
+    ctx.fillText('Receipt', W / 2, y);
+    y += xxl + 4;
+
+    ctx.font = `400 ${sm}px ${MONO}`;
+    ctx.fillText('PHOTOBOOTH', W / 2, y);
+    y += sm + 6;
+
+    if (eventName) {
+      ctx.font = `400 ${xs}px ${MONO}`;
+      ctx.fillStyle = '#444';
+      ctx.fillText(eventName, W / 2, y);
+      y += xs + 4;
+    }
+    if (subtitle) {
+      ctx.font = `400 ${xs}px ${MONO}`;
+      ctx.fillStyle = '#888';
+      ctx.fillText(subtitle, W / 2, y);
+      y += xs + 4;
+    }
+    y += PAD / 2;
+
+    // ── 2. PHOTO ──
+    const photoImg = photoBlob ? await loadImage(photoBlob) : null;
+    if (photoImg) {
+      const iw = photoImg.naturalWidth  || photoImg.width  || 1;
+      const ih = photoImg.naturalHeight || photoImg.height || 1;
+      const ph = Math.round(W * ih / iw);
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth   = 2;
+      ctx.strokeRect(0, y, W, ph);
+      ctx.drawImage(photoImg, 0, y, W, ph);
+      y += ph;
+    }
+    y += PAD / 2;
+
+    // ── 3. TEAR LINE ──
+    dashedLine(y);
+    y += PAD;
+
+    // ── 4. INFO SECTION (barcode | flight info | BOARDING PASS) ──
+    const BC_W   = Math.round(W * 0.07);
+    const BP_W   = Math.round(W * 0.07);
+    const INFO_W = W - BC_W - BP_W;
+    const INFO_H = Math.round(W * 0.60);
+    const infoY  = y;
+
+    drawBarcode(0, infoY, BC_W, INFO_H);
+    rotText('BOARDING PASS', W - BP_W / 2, infoY + INFO_H / 2, sm, true);
+
+    const cPad = Math.round(INFO_W * 0.04);
+    const cL   = BC_W + cPad;
+    const cR   = BC_W + INFO_W - cPad;
+    const cMid = BC_W + INFO_W / 2;
+
+    let iy = infoY + PAD / 2;
+    ctx.textBaseline = 'top';
+
+    // Airport codes
+    ctx.font = `700 ${xl}px ${MONO}`;
+    ctx.fillStyle = '#000';
+    ctx.textAlign = 'left';
+    ctx.fillText(fromCode, cL, iy);
+    ctx.textAlign = 'right';
+    ctx.fillText(toCode, cR, iy);
+    ctx.textAlign = 'center';
+    ctx.font = `400 ${lg}px ${MONO}`;
+    ctx.fillText('✈', cMid, iy + Math.round((xl - lg) / 2));
+
+    // FROM / TO labels
+    ctx.font = `400 ${xs}px ${MONO}`;
+    ctx.fillStyle = '#666';
+    ctx.textAlign = 'left';
+    ctx.fillText('FROM', cL, iy + xl + 2);
+    ctx.textAlign = 'right';
+    ctx.fillText('TO', cR, iy + xl + 2);
+
+    iy += xl + xs + 10;
+
+    // Divider
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth   = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cL, iy);
+    ctx.lineTo(cR, iy);
+    ctx.stroke();
+    iy += 8;
+
+    // Flight / Gate / Seat
+    const col3W = Math.floor((cR - cL) / 3);
+    const fcols = [
+      { lbl: 'FLIGHT', val: flight, x: cL },
+      { lbl: 'GATE',   val: gate,   x: cL + col3W },
+      { lbl: 'SEAT',   val: seat,   x: cL + col3W * 2 },
+    ];
+    for (const c of fcols) {
+      ctx.font = `400 ${xs}px ${MONO}`;
+      ctx.fillStyle = '#666';
+      ctx.textAlign = 'left';
+      ctx.fillText(c.lbl, c.x, iy);
+      ctx.font = `700 ${md}px ${MONO}`;
+      ctx.fillStyle = '#000';
+      ctx.fillText(c.val, c.x, iy + xs + 2);
+    }
+    iy += xs + md + 10;
+
+    // Date
+    ctx.font = `400 ${xs}px ${MONO}`;
+    ctx.fillStyle = '#666';
+    ctx.textAlign = 'left';
+    ctx.fillText('DATE', cL, iy);
+    ctx.font = `400 ${sm}px ${MONO}`;
+    ctx.fillStyle = '#000';
+    ctx.fillText(dateStr, cL, iy + xs + 2);
+    iy += xs + sm + 10;
+
+    // Passenger
+    ctx.font = `400 ${xs}px ${MONO}`;
+    ctx.fillStyle = '#666';
+    ctx.fillText('PASSENGER', cL, iy);
+    ctx.font = `400 ${sm}px ${MONO}`;
+    ctx.fillStyle = '#000';
+    ctx.fillText(passenger.toUpperCase(), cL, iy + xs + 2);
+
+    y = infoY + INFO_H + PAD / 2;
+
+    // ── 5. TEAR LINE ──
+    dashedLine(y);
+    y += PAD;
+
+    // ── 6. STUB SECTION ──
+    const STUB_H = Math.round(W * 0.26);
+    const stubY  = y;
+
+    drawBarcode(0, stubY, BC_W, STUB_H);
+
+    const tktNum = settings.ticketNumber ? String(settings.ticketNumber).padStart(3, '0') : '001';
+    rotText(`No. ${tktNum}`, W - BP_W / 2, stubY + STUB_H / 2, xs, false);
+
+    let sy = stubY + Math.round((STUB_H - xl - lg - xs) / 2);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+
+    ctx.font = `700 ${xl}px ${MONO}`;
+    ctx.fillStyle = '#000';
+    ctx.fillText(`${fromCode} ✈ ${toCode}`, cMid, sy);
+    sy += xl + 6;
+
+    ctx.font = `700 italic ${lg}px ${MONO}`;
+    ctx.fillText('Receipt', cMid, sy);
+    sy += lg + 4;
+
+    ctx.font = `400 ${xs}px ${MONO}`;
+    ctx.fillStyle = '#555';
+    ctx.fillText('PHOTOBOOTH', cMid, sy);
+
+    y = stubY + STUB_H + PAD;
+
+    // ── CROP + DITHER ──
+    const contentH    = Math.min(y, 2400);
+    const cropped     = document.createElement('canvas');
+    cropped.width     = W;
+    cropped.height    = contentH;
+    cropped.getContext('2d').drawImage(canvas, 0, 0);
+    const croppedBlob = await canvasToBlob(cropped);
+    const rasterBytes = await ditherToBitmapBytes(croppedBlob, W, threshold);
     return concat(E.init(), E.align(1), rasterBytes, E.cut());
   }
 
