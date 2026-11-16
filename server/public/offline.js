@@ -260,6 +260,95 @@
     return canvasToBlob(canvas);
   }
 
+  // Renders all receipt blocks onto a portrait canvas, rotates 90° clockwise,
+  // dithers the result, and returns a single raster ESC/POS byte block.
+  // Used exclusively for the boarding pass layout so it prints landscape.
+  async function buildBoardingPassReceipt(photoBlob, settings, logoBlob) {
+    const paperWidth = normalizePaperWidth(settings.paperWidth);
+    const threshold  = settings.connectionMode === 'usb' ? 105 : 125;
+    const blocks = (Array.isArray(settings.template) && settings.template.length)
+      ? settings.template : defaultTemplate(settings);
+
+    const W      = paperWidth;
+    const H_MAX  = 1800;
+    const PAD    = Math.round(W * 0.038); // ~22px @ 576
+    const USABLE = W - PAD * 2;
+    const SZ_N   = Math.round(W * 0.031); // ~18px normal
+    const SZ_L   = Math.round(W * 0.050); // ~29px double/large
+    const LH_N   = Math.round(SZ_N * 1.45);
+    const LH_L   = Math.round(SZ_L * 1.45);
+    const FONT   = '"JetBrains Mono", "Courier New", monospace';
+
+    const canvas = document.createElement('canvas');
+    canvas.width  = W;
+    canvas.height = H_MAX;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, W, H_MAX);
+
+    let y = PAD;
+
+    const photoImg = photoBlob ? await loadImage(photoBlob) : null;
+    let   logoImg  = null;
+    if (logoBlob) { try { logoImg = await loadImage(logoBlob); } catch {} }
+
+    for (const b of blocks) {
+      if (b.type === 'text') {
+        const sz   = b.double ? SZ_L : SZ_N;
+        const lh   = b.double ? LH_L : LH_N;
+        ctx.font      = `${b.bold ? '700' : '400'} ${sz}px ${FONT}`;
+        ctx.fillStyle = '#1a1a1a';
+        ctx.textAlign = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
+        const tx = b.align === 'left' ? PAD : b.align === 'right' ? W - PAD : W / 2;
+        ctx.fillText(b.text || '', tx, y + sz);
+        y += lh;
+      } else if (b.type === 'separator') {
+        const ch = (b.char || '-').slice(0, 1);
+        ctx.font      = `400 ${SZ_N}px ${FONT}`;
+        ctx.fillStyle = 'rgba(26,26,26,0.5)';
+        ctx.textAlign = 'left';
+        const cw    = ctx.measureText(ch).width || (SZ_N * 0.6);
+        const count = Math.max(1, Math.floor(USABLE / cw));
+        ctx.fillText(ch.repeat(count), PAD, y + SZ_N);
+        ctx.fillStyle = '#1a1a1a';
+        y += LH_N;
+      } else if (b.type === 'feed') {
+        y += (Math.max(1, Math.min(8, Number(b.lines) || 1))) * 10;
+      } else if (b.type === 'photo') {
+        if (photoImg) {
+          const iw = photoImg.width  || photoImg.naturalWidth  || 1;
+          const ih = photoImg.height || photoImg.naturalHeight || 1;
+          const ph = Math.round(USABLE * ih / iw);
+          ctx.drawImage(photoImg, PAD, y, USABLE, ph);
+          y += ph + PAD;
+        }
+      } else if (b.type === 'logo') {
+        if (logoImg) {
+          const lh2 = Math.round(W * 0.1);
+          const lw2 = Math.round(lh2 * ((logoImg.width || logoImg.naturalWidth || 1) / (logoImg.height || logoImg.naturalHeight || 1)));
+          ctx.drawImage(logoImg, (W - lw2) / 2, y, lw2, lh2);
+          y += lh2 + 4;
+        }
+      }
+    }
+
+    y += PAD; // bottom margin
+    const contentH = Math.min(y, H_MAX);
+
+    // Rotate 90° clockwise: portrait (W × contentH) → landscape (contentH × W)
+    const rotated = document.createElement('canvas');
+    rotated.width  = contentH;
+    rotated.height = W;
+    const rctx = rotated.getContext('2d');
+    rctx.translate(contentH, 0);
+    rctx.rotate(Math.PI / 2);
+    rctx.drawImage(canvas, 0, 0, W, contentH, 0, 0, W, contentH);
+
+    const rotatedBlob = await canvasToBlob(rotated);
+    const rasterBytes = await ditherToBitmapBytes(rotatedBlob, contentH, threshold);
+    return concat(E.init(), E.align(1), rasterBytes, E.cut());
+  }
+
   async function buildReceipt(photoBlob, settings, logoBlob) {
     const paperWidth = normalizePaperWidth(settings.paperWidth);
     // USB prints darker on this printer (firmware heat accumulation) — use a
@@ -412,6 +501,7 @@
 
   global.PhotoboothOffline = {
     buildReceipt,
+    buildBoardingPassReceipt,
     compositeStrip,
     compositeGrid,
     normalizePaperWidth,

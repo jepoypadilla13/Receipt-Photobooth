@@ -879,35 +879,46 @@ tailwind.config = {
     #screen-mode .mode-tile .mt-solo { grid-template-columns: 1fr; grid-template-rows: 1fr; }
     #screen-mode .mode-tile .mt-strip { grid-template-rows: repeat(3, 1fr); max-width: 55%; margin: 0 auto; }
     #screen-mode .mode-tile .mt-grid2x2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+    /* Boarding pass tile: landscape receipt rotated 90° */
     #screen-mode .mode-tile .mt-boarding-wrap {
-      width: 55%; display: flex; flex-direction: column; border-radius: 4px;
-      overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.18);
+      width: 80%; display: flex; flex-direction: row; border-radius: 4px;
+      overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.18); background: white;
     }
     #screen-mode .mode-tile .mt-boarding-photo {
       background: linear-gradient(135deg, #8a7a6c 0%, #5c4e42 60%, #2d241e 100%);
-      height: 52px; position: relative; overflow: hidden;
+      width: 36px; flex-shrink: 0; position: relative; overflow: hidden;
     }
     #screen-mode .mode-tile .mt-boarding-photo::before {
-      content: ''; position: absolute; left: 50%; top: 18%; width: 28%;
-      aspect-ratio: 1/1; background: rgba(23,19,16,0.55); border-radius: 999px; transform: translateX(-50%);
-    }
-    #screen-mode .mode-tile .mt-boarding-photo::after {
-      content: ''; position: absolute; left: 50%; bottom: -20%; width: 55%;
-      height: 55%; background: rgba(23,19,16,0.55); border-radius: 999px 999px 0 0; transform: translateX(-50%);
+      content: ''; position: absolute; top: 50%; left: 20%; width: 60%;
+      aspect-ratio: 1/1; background: rgba(23,19,16,0.55); border-radius: 999px; transform: translateY(-50%);
     }
     #screen-mode .mode-tile .mt-boarding-tear {
-      background: white; padding: 2px 0; display: flex; align-items: center; justify-content: center;
-      font-size: 5px; letter-spacing: 1px; color: rgba(23,19,16,0.3);
-      border-top: 1px dashed rgba(23,19,16,0.25); border-bottom: 1px dashed rgba(23,19,16,0.25);
+      width: 6px; flex-shrink: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      border-left: 1px dashed rgba(23,19,16,0.25); border-right: 1px dashed rgba(23,19,16,0.25);
+      background: white; gap: 1px; padding: 2px 0;
     }
-    #screen-mode .mode-tile .mt-boarding-stub {
-      background: white; padding: 5px 6px; display: flex; flex-direction: column; gap: 2px;
+    #screen-mode .mode-tile .mt-boarding-tear span {
+      display: block; width: 2px; height: 2px; border-radius: 999px;
+      background: rgba(23,19,16,0.25);
     }
-    #screen-mode .mode-tile .mt-boarding-stub-line {
+    #screen-mode .mode-tile .mt-boarding-info {
+      flex: 1; padding: 5px 6px; display: flex; flex-direction: column; gap: 2px;
+    }
+    #screen-mode .mode-tile .mt-boarding-info-line {
       height: 3px; border-radius: 2px; background: rgba(23,19,16,0.15);
     }
-    #screen-mode .mode-tile .mt-boarding-stub-line:first-child { width: 70%; }
-    #screen-mode .mode-tile .mt-boarding-stub-line:last-child { width: 50%; }
+    #screen-mode .mode-tile .mt-boarding-info-line:nth-child(1) { width: 80%; }
+    #screen-mode .mode-tile .mt-boarding-info-line:nth-child(2) { width: 60%; }
+    #screen-mode .mode-tile .mt-boarding-info-line:nth-child(3) { width: 70%; }
+    #screen-mode .mode-tile .mt-boarding-info-line:nth-child(4) { width: 45%; }
+    #screen-mode .mode-tile .mt-boarding-stub {
+      width: 22px; flex-shrink: 0; border-left: 1px dashed rgba(23,19,16,0.2);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px;
+    }
+    #screen-mode .mode-tile .mt-boarding-stub-line {
+      height: 3px; border-radius: 2px; background: rgba(23,19,16,0.15); width: 100%;
+    }
     #screen-mode .layout-receipt-preview {
       width: 100%; max-width: 220px; margin: 0 auto;
       background: white; border-radius: 10px; padding: 12px;
@@ -2689,7 +2700,8 @@ function applySessionTemplate(s) {
   const customs = loadReceiptCustoms();
   const saved = customs[STATE.sessionTemplate.id];
   if (Array.isArray(saved) && saved.length) return { ...s, template: saved };
-  // No custom blocks saved for this layout — generate from preset using brand text.
+  // Fall back to the globally saved template before regenerating from scratch.
+  if (Array.isArray(s.template) && s.template.length) return s;
   return { ...s, template: layoutBlocksFor({ ...s, layoutId: STATE.sessionTemplate.layoutId || 'classic' }) };
 }
 
@@ -3214,7 +3226,10 @@ async function onTestPrintTemplate() {
     const cached = (await PhotoboothOffline.getCachedSettings()) || {};
     const merged = { ...cached, ...SETTINGS_CACHE, template: TEMPLATE_DRAFT };
     const logoBlob = await PhotoboothOffline.getCachedLogo();
-    const bytes = await PhotoboothOffline.buildReceipt(photoBlob, merged, logoBlob);
+    const isBP = RECEIPT_CURRENT_THEME === 'boarding';
+    const bytes = isBP
+      ? await PhotoboothOffline.buildBoardingPassReceipt(photoBlob, merged, logoBlob)
+      : await PhotoboothOffline.buildReceipt(photoBlob, merged, logoBlob);
     const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
     if (mode === 'wifi' || mode === 'usb') {
       await sendEscposPrint({ escpos: PhotoboothOffline.bytesToBase64(bytes), copies: 1 });
@@ -3262,6 +3277,16 @@ async function onTestPrint() {
     status.textContent = 'Test print failed: ' + e.message;
     status.className = 'text-xs mt-3 min-h-[16px] text-error';
   }
+}
+
+function isBoardingPassMode() {
+  return STATE.sessionTemplate?.layoutId === 'boarding';
+}
+
+async function buildReceiptBytes(photoBlob, settings, logoBlob) {
+  return isBoardingPassMode()
+    ? PhotoboothOffline.buildBoardingPassReceipt(photoBlob, settings, logoBlob)
+    : PhotoboothOffline.buildReceipt(photoBlob, settings, logoBlob);
 }
 
 /* ── Printing-screen handler ──────────────────── */
@@ -4505,7 +4530,7 @@ async function uploadSingle(blob) {
       const cached = (await PhotoboothOffline.getCachedSettings()) || {};
       const merged = applySessionTemplate({ ...cached, ...SETTINGS_CACHE });
       const logoBlob = await PhotoboothOffline.getCachedLogo();
-      const bytes = await PhotoboothOffline.buildReceipt(blob, merged, logoBlob);
+      const bytes = await buildReceiptBytes(blob, merged, logoBlob);
       STATE.lastEscpos = PhotoboothOffline.bytesToBase64(bytes);
       markReceiptReady();
       if (SETTINGS_CACHE.autoPrint) { try { await printReceipt(); } catch {} }
