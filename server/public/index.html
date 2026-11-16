@@ -1813,7 +1813,7 @@ tailwind.config = {
       </button>
     </div>
 
-    <div class="qr-timer">
+    <div class="qr-timer" style="display:none;">
       Returns home in <strong id="qrScreenTimer">20</strong>s
     </div>
   </div>
@@ -4797,18 +4797,7 @@ function showQrScreen() {
 }
 
 function startQrScreenTimer() {
-  clearQrScreenTimer();
-  let timeLeft = QR_SCREEN_AUTO_RETURN_SECS;
-  const valEl = document.getElementById('qrScreenTimer');
-  if (valEl) valEl.textContent = timeLeft;
-  qrScreenTimerInterval = setInterval(() => {
-    timeLeft--;
-    if (valEl) valEl.textContent = timeLeft;
-    if (timeLeft <= 0) {
-      clearQrScreenTimer();
-      finishSession();
-    }
-  }, 1000);
+  // Auto-return disabled — QR stays up until operator taps Done.
 }
 
 function clearQrScreenTimer() {
