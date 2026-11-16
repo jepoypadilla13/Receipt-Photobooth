@@ -345,7 +345,9 @@
     rctx.drawImage(canvas, 0, 0, W, contentH, 0, 0, W, contentH);
 
     const rotatedBlob = await canvasToBlob(rotated);
-    const rasterBytes = await ditherToBitmapBytes(rotatedBlob, contentH, threshold);
+    // Must pass W (paper width = 576), not contentH — the printer's raster line
+    // width is fixed at the physical paper width regardless of rotation.
+    const rasterBytes = await ditherToBitmapBytes(rotatedBlob, W, threshold);
     return concat(E.init(), E.align(1), rasterBytes, E.cut());
   }
 
