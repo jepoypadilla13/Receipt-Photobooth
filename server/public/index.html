@@ -2564,8 +2564,8 @@ tailwind.config = {
 <div id="printerStatusBanner" class="fixed z-[265] hidden items-center gap-3 bg-error text-cream-50 px-4 py-2 shadow-soft-lg rounded-full cursor-move select-none" style="top:12px; left:50%; transform:translateX(-50%); max-width:calc(100vw - 24px);">
   <span class="material-symbols-outlined">error</span>
   <div class="flex-1 text-sm">
-    <span class="font-semibold">Printer disconnected</span>
-    <span class="opacity-80 ml-1 hidden sm:inline" id="printerStatusBannerDetail"></span>
+    <span class="font-semibold" id="printerStatusBannerTitle">Printer disconnected</span>
+    <span class="opacity-80 ml-1" id="printerStatusBannerDetail"></span>
   </div>
   <button class="bg-cream-50 text-error rounded-full px-4 py-1.5 text-sm font-semibold" onclick="tryReconnectPrinter()">Reconnect</button>
   <button class="opacity-70 hover:opacity-100" onclick="dismissPrinterBanner()" aria-label="Dismiss">
@@ -2932,10 +2932,12 @@ async function detectPrinterConnected() {
   return true; // unknown mode (wifi/server) — don't claim disconnected
 }
 
-function showPrinterBanner(detail) {
-  if (Date.now() < printerBannerMutedUntil) return;
+function showPrinterBanner(detail, { title = 'Printer disconnected', force = false } = {}) {
+  if (!force && Date.now() < printerBannerMutedUntil) return;
   const banner = document.getElementById('printerStatusBanner');
   if (!banner) return;
+  const t = document.getElementById('printerStatusBannerTitle');
+  if (t) t.textContent = title;
   const d = document.getElementById('printerStatusBannerDetail');
   if (d) d.textContent = detail || '';
   banner.classList.remove('hidden');
@@ -2981,16 +2983,25 @@ async function tryReconnectPrinter() {
 
 function startPrinterStatusMonitor() {
   if (printerMonitorTimer) return;
+  let lastAutoReconnect = 0;
   const tick = async () => {
     // Only nag on event-day screens, not Settings/Gallery/Idle.
     const active = document.querySelector('.screen.active')?.id || '';
     const eventScreen = active === 'screen-viewfinder' || active === 'screen-printing' || active === 'screen-review';
     if (!eventScreen) { hidePrinterBanner(); return; }
     const connected = await detectPrinterConnected();
-    if (connected) hidePrinterBanner();
-    else showPrinterBanner('tap Reconnect to retry');
+    if (connected) { hidePrinterBanner(); return; }
+    // USB only: attempt one silent reconnect every 20s before nagging the operator.
+    const mode = SETTINGS_CACHE.connectionMode || 'bluetooth';
+    if (mode === 'usb' && !printerReconnecting && Date.now() - lastAutoReconnect > 20000) {
+      lastAutoReconnect = Date.now();
+      showPrinterBanner('reconnecting…');
+      await tryReconnectPrinter(); // hides banner on success, updates detail on failure
+      return;
+    }
+    showPrinterBanner('tap Reconnect to retry');
   };
-  printerMonitorTimer = setInterval(tick, 15000);
+  printerMonitorTimer = setInterval(tick, 5000);
   setTimeout(tick, 2000); // first check shortly after load
 }
 
@@ -3328,6 +3339,7 @@ async function printReceipt() {
       status.textContent = 'Print failed: ' + e.message;
       status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
       btn.disabled = false;
+      showPrinterBanner(e.message, { title: 'Print failed', force: true });
     }
     return;
   }
@@ -3376,6 +3388,7 @@ async function printReceipt() {
     status.textContent = 'Print failed: ' + e.message;
     status.className = 'text-xs text-error text-center min-h-[16px] mb-4';
     btn.disabled = false;
+    showPrinterBanner(e.message, { title: 'Print failed', force: true });
   }
 }
 
