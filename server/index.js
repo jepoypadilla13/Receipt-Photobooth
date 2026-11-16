@@ -5,6 +5,7 @@ const path = require('path');
 const https = require('https');
 const os = require('os');
 const sharp = require('sharp');
+const archiver = require('archiver');
 
 const photosRouter = require('./routes/photos');
 const settingsRouter = require('./routes/settings');
@@ -51,8 +52,9 @@ app.get('/gallery', (req, res) => {
     const time = new Date(entry.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
     const date = new Date(entry.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     const label = entry.isStrip ? `Strip ×${entry.frameCount}` : entry.isGrid ? 'Grid 2×2' : 'Photo';
-    return `<div class="card">
-      <a class="thumb" href="${escapeHtml(shareUrl)}" target="_blank">
+    return `<div class="card" data-id="${escapeHtml(entry.id)}" onclick="toggleSelect(this,event)">
+      <div class="check"></div>
+      <a class="thumb" href="${escapeHtml(shareUrl)}" target="_blank" onclick="event.stopPropagation()">
         <img src="${escapeHtml(thumb)}" alt="" loading="lazy"/>
       </a>
       <div class="meta">
@@ -100,6 +102,19 @@ app.get('/gallery', (req, res) => {
     color:rgba(240,236,232,0.45);font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.15em;
     text-transform:uppercase;text-decoration:none;transition:color .15s;}
   .dl:hover{color:#f0ece8;}
+  .card.selected{outline:2px solid #f0ece8;}
+  .card .check{position:absolute;top:6px;left:6px;width:18px;height:18px;border:1.5px solid rgba(240,236,232,0.5);
+    background:rgba(27,25,21,0.6);display:flex;align-items:center;justify-content:center;pointer-events:none;}
+  .card.selected .check::after{content:'';width:10px;height:10px;background:#f0ece8;display:block;}
+  .card{position:relative;}
+  .bulk-bar{position:fixed;bottom:0;left:0;right:0;background:#262118;border-top:1px solid rgba(240,236,232,0.1);
+    padding:12px 20px;display:none;align-items:center;gap:12px;z-index:100;}
+  .bulk-bar.visible{display:flex;}
+  .bulk-bar span{flex:1;font-size:11px;letter-spacing:0.1em;color:rgba(240,236,232,0.7);}
+  .bulk-bar button{padding:10px 18px;font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.15em;
+    text-transform:uppercase;cursor:pointer;border:1px solid rgba(240,236,232,0.3);background:transparent;color:#f0ece8;}
+  .bulk-bar button.primary{background:#f0ece8;color:#1b1915;border-color:#f0ece8;}
+  .bulk-bar button:disabled{opacity:0.4;cursor:not-allowed;}
   .empty{padding:60px 20px;text-align:center;color:rgba(240,236,232,0.3);font-size:13px;letter-spacing:0.1em;}
   .count{font-size:11px;color:rgba(240,236,232,0.4);padding:0 20px 8px;letter-spacing:0.08em;}
 </style>
@@ -111,12 +126,61 @@ app.get('/gallery', (req, res) => {
 <div class="count">${entries.length} photo${entries.length !== 1 ? 's' : ''}</div>
 <div class="grid">${cards}</div>
 ${empty}
+<div class="bulk-bar" id="bulkBar">
+  <span id="bulkCount">0 selected</span>
+  <button onclick="selectAll()">Select all</button>
+  <button onclick="clearAll()">Clear</button>
+  <button class="primary" id="bulkBtn" onclick="bulkDownload()">Download</button>
+</div>
 <script>
 function copyLink(btn) {
   navigator.clipboard.writeText(btn.dataset.url).then(function() {
     btn.textContent = 'Copied!';
     btn.classList.add('copied');
     setTimeout(function(){ btn.textContent = 'Copy link'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+function toggleSelect(card, e) {
+  if (e.target.closest('.copy,.dl')) return;
+  card.classList.toggle('selected');
+  updateBar();
+}
+function updateBar() {
+  const sel = document.querySelectorAll('.card.selected');
+  const bar = document.getElementById('bulkBar');
+  const btn = document.getElementById('bulkBtn');
+  document.getElementById('bulkCount').textContent = sel.length + ' selected';
+  bar.classList.toggle('visible', sel.length > 0);
+  btn.textContent = 'Download (' + sel.length + ')';
+}
+function selectAll() {
+  document.querySelectorAll('.card').forEach(c => c.classList.add('selected'));
+  updateBar();
+}
+function clearAll() {
+  document.querySelectorAll('.card.selected').forEach(c => c.classList.remove('selected'));
+  updateBar();
+}
+function bulkDownload() {
+  const ids = Array.from(document.querySelectorAll('.card.selected')).map(c => c.dataset.id);
+  if (!ids.length) return;
+  const btn = document.getElementById('bulkBtn');
+  btn.disabled = true;
+  btn.textContent = 'Preparing…';
+  fetch('/gallery/download', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ids})
+  }).then(r => r.blob()).then(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'receipts.zip';
+    a.click();
+    btn.disabled = false;
+    updateBar();
+  }).catch(function() {
+    btn.disabled = false;
+    updateBar();
   });
 }
 </script>
@@ -141,116 +205,136 @@ function wrapText(text, maxChars) {
   return lines;
 }
 
-// Generates the receipt card as a PNG — renders the same template blocks as the /p/:id page.
+// Shared: render one receipt entry as a PNG buffer.
+async function generateReceiptPng(entry) {
+  const snap = entry.brandSnapshot || {};
+  const s = getSettings();
+  const eventName = snap.eventName || s.eventName || 'Sulyap';
+  const date = new Date(entry.timestamp).toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' });
+  const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
+
+  const blocks = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
+    ? entry.templateSnapshot
+    : [
+        { type: 'text', text: eventName, align: 'center', bold: true, double: true },
+        snap.subtitle ? { type: 'text', text: snap.subtitle, align: 'center' } : null,
+        { type: 'separator', char: '-' },
+        { type: 'photo' },
+        { type: 'separator', char: '-' },
+        { type: 'text', text: (snap.footer || s.footer || 'Thanks for the memory'), align: 'center', bold: true },
+        { type: 'feed', lines: 2 },
+      ].filter(Boolean);
+
+  const W = 400, PAD = 24, photoW = W - PAD * 2;
+  const FONT = `'DejaVu Sans Mono',monospace`;
+  const sep = escapeHtml('- '.repeat(22).trim());
+
+  const photoPath = path.join(UPLOADS_DIR, entry.filename);
+  const photoMeta = await sharp(photoPath).metadata();
+  const photoH = Math.round(photoW * (photoMeta.height / photoMeta.width));
+  const photoBuffer = await sharp(photoPath).resize(photoW).grayscale().png().toBuffer();
+
+  function blockHeight(b) {
+    if (!b || typeof b !== 'object') return 0;
+    if (b.type === 'text') {
+      const lines = wrapText(String(b.text || ''), b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38));
+      return lines.length * (b.double ? 26 : 18) + 6;
+    }
+    if (b.type === 'separator') return 18;
+    if (b.type === 'feed') return Math.max(1, Math.min(8, Number(b.lines) || 1)) * 10;
+    if (b.type === 'photo') return photoH + 8;
+    if (b.type === 'logo') return 70;
+    return 0;
+  }
+
+  let y = PAD;
+  const dateY = y + 14; y += 22;
+  const positioned = blocks.map(b => { const top = y; y += blockHeight(b); return { b, top }; });
+  y += 8;
+  const receiptLabelY = y + 12; y += 20;
+  const totalH = y + PAD;
+
+  const svgParts = [
+    `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
+    `<rect width="${W}" height="${totalH}" fill="white"/>`,
+    `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
+  ];
+  const composites = [];
+
+  for (const { b, top } of positioned) {
+    if (!b || typeof b !== 'object') continue;
+    if (b.type === 'text') {
+      const lines = wrapText(String(b.text || ''), b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38));
+      const lineH = b.double ? 26 : 18;
+      const fontSize = b.double ? 18 : 13;
+      const fontWeight = b.bold ? 'bold' : 'normal';
+      const align = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
+      const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
+      const xPos = align === 'left' ? PAD : align === 'right' ? W - PAD : W / 2;
+      lines.forEach((line, i) => {
+        svgParts.push(`<text x="${xPos}" y="${top + (i + 1) * lineH}" text-anchor="${anchor}" font-family="${FONT}" font-size="${fontSize}" font-weight="${fontWeight}" fill="#171310">${escapeHtml(line)}</text>`);
+      });
+    } else if (b.type === 'separator') {
+      svgParts.push(`<text x="${W/2}" y="${top + 12}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`);
+    } else if (b.type === 'photo') {
+      svgParts.push(`<rect x="${PAD}" y="${top + 4}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`);
+      composites.push({ input: photoBuffer, top: top + 4, left: PAD });
+    } else if (b.type === 'logo') {
+      const logoPath = path.join(UPLOADS_DIR, '_logo.png');
+      if (fs.existsSync(logoPath)) {
+        const logoBuf = await sharp(logoPath).resize(160, 50, { fit: 'inside' }).png().toBuffer();
+        const lm = await sharp(logoBuf).metadata();
+        composites.push({ input: logoBuf, top: top + 10, left: Math.round((W - lm.width) / 2) });
+      }
+    }
+  }
+
+  svgParts.push(`<text x="${W/2}" y="${receiptLabelY}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`);
+  svgParts.push(`</svg>`);
+
+  const bgBuffer = await sharp(Buffer.from(svgParts.join('\n'))).png().toBuffer();
+  return composites.length
+    ? sharp(bgBuffer).composite(composites).png().toBuffer()
+    : bgBuffer;
+}
+
 app.get('/p/:id/download', async (req, res) => {
   try {
     const entry = readPhotosIndex().find(e => e.id === req.params.id);
     if (!entry) return res.status(404).send('Not found');
-
-    const snap = entry.brandSnapshot || {};
-    const s = getSettings();
-    const eventName = snap.eventName || s.eventName || 'Sulyap';
-    const date = new Date(entry.timestamp).toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' });
     const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
-
-    // Same block resolution as /p/:id
-    const blocks = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
-      ? entry.templateSnapshot
-      : [
-          { type: 'text', text: eventName, align: 'center', bold: true, double: true },
-          snap.subtitle ? { type: 'text', text: snap.subtitle, align: 'center' } : null,
-          { type: 'separator', char: '-' },
-          { type: 'photo' },
-          { type: 'separator', char: '-' },
-          { type: 'text', text: (snap.footer || s.footer || 'Thanks for the memory'), align: 'center', bold: true },
-          { type: 'feed', lines: 2 },
-        ].filter(Boolean);
-
-    const W = 400;
-    const PAD = 24;
-    const photoW = W - PAD * 2;
-    const FONT = `'DejaVu Sans Mono',monospace`;
-    const sep = escapeHtml('- '.repeat(22).trim());
-
-    const photoPath = path.join(UPLOADS_DIR, entry.filename);
-    const photoMeta = await sharp(photoPath).metadata();
-    const photoH = Math.round(photoW * (photoMeta.height / photoMeta.width));
-    const photoBuffer = await sharp(photoPath).resize(photoW).grayscale().png().toBuffer();
-
-    // Measure each block's height before rendering
-    function blockHeight(b) {
-      if (!b || typeof b !== 'object') return 0;
-      if (b.type === 'text') {
-        const charsPerLine = b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38);
-        const lines = wrapText(String(b.text || ''), charsPerLine);
-        return lines.length * (b.double ? 26 : 18) + 6;
-      }
-      if (b.type === 'separator') return 18;
-      if (b.type === 'feed') return Math.max(1, Math.min(8, Number(b.lines) || 1)) * 10;
-      if (b.type === 'photo') return photoH + 8;
-      if (b.type === 'logo') return 70;
-      return 0;
-    }
-
-    // Assign top positions
-    let y = PAD;
-    const dateY = y + 14; y += 22;
-    const positioned = blocks.map(b => { const top = y; y += blockHeight(b); return { b, top }; });
-    y += 8;
-    const receiptLabelY = y + 12; y += 20;
-    const totalH = y + PAD;
-
-    const svgParts = [
-      `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
-      `<rect width="${W}" height="${totalH}" fill="white"/>`,
-      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
-    ];
-    const composites = [];
-
-    for (const { b, top } of positioned) {
-      if (!b || typeof b !== 'object') continue;
-
-      if (b.type === 'text') {
-        const charsPerLine = b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38);
-        const lines = wrapText(String(b.text || ''), charsPerLine);
-        const lineH = b.double ? 26 : 18;
-        const fontSize = b.double ? 18 : 13;
-        const fontWeight = b.bold ? 'bold' : 'normal';
-        const align = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
-        const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
-        const xPos = align === 'left' ? PAD : align === 'right' ? W - PAD : W / 2;
-        lines.forEach((line, i) => {
-          svgParts.push(`<text x="${xPos}" y="${top + (i + 1) * lineH}" text-anchor="${anchor}" font-family="${FONT}" font-size="${fontSize}" font-weight="${fontWeight}" fill="#171310">${escapeHtml(line)}</text>`);
-        });
-      } else if (b.type === 'separator') {
-        svgParts.push(`<text x="${W/2}" y="${top + 12}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`);
-      } else if (b.type === 'photo') {
-        svgParts.push(`<rect x="${PAD}" y="${top + 4}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`);
-        composites.push({ input: photoBuffer, top: top + 4, left: PAD });
-      } else if (b.type === 'logo') {
-        const logoPath = path.join(UPLOADS_DIR, '_logo.png');
-        if (fs.existsSync(logoPath)) {
-          const logoBuf = await sharp(logoPath).resize(160, 50, { fit: 'inside' }).png().toBuffer();
-          const lm = await sharp(logoBuf).metadata();
-          composites.push({ input: logoBuf, top: top + 10, left: Math.round((W - lm.width) / 2) });
-        }
-      }
-      // feed: just spacing, nothing to render
-    }
-
-    svgParts.push(`<text x="${W/2}" y="${receiptLabelY}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`);
-    svgParts.push(`</svg>`);
-
-    const bgBuffer = await sharp(Buffer.from(svgParts.join('\n'))).png().toBuffer();
-    const finalBuffer = composites.length
-      ? await sharp(bgBuffer).composite(composites).png().toBuffer()
-      : bgBuffer;
-
+    const buf = await generateReceiptPng(entry);
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="receipt-${receiptNum}.png"`);
-    res.send(finalBuffer);
+    res.send(buf);
   } catch (err) {
     res.status(500).send(err.message);
+  }
+});
+
+// Bulk download: POST /gallery/download with { ids: [...] } → ZIP of receipt PNGs.
+app.post('/gallery/download', express.json(), async (req, res) => {
+  try {
+    const all = readPhotosIndex();
+    const ids = Array.isArray(req.body.ids) ? req.body.ids : all.map(e => e.id);
+    const entries = ids.map(id => all.find(e => e.id === id)).filter(Boolean);
+    if (!entries.length) return res.status(400).send('No entries found');
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="receipts.zip"');
+
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    archive.pipe(res);
+
+    for (const entry of entries) {
+      const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
+      const buf = await generateReceiptPng(entry);
+      archive.append(buf, { name: `receipt-${receiptNum}.png` });
+    }
+
+    await archive.finalize();
+  } catch (err) {
+    if (!res.headersSent) res.status(500).send(err.message);
   }
 });
 
