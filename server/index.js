@@ -197,7 +197,7 @@ app.get('/p/:id/download', async (req, res) => {
     const svgParts = [
       `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
       `<rect width="${W}" height="${totalH}" fill="white"/>`,
-      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family=${FONT} font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
+      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="${FONT}" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
     ];
     const composites = [];
 
@@ -214,10 +214,10 @@ app.get('/p/:id/download', async (req, res) => {
         const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
         const xPos = align === 'left' ? PAD : align === 'right' ? W - PAD : W / 2;
         lines.forEach((line, i) => {
-          svgParts.push(`<text x="${xPos}" y="${top + (i + 1) * lineH}" text-anchor="${anchor}" font-family=${FONT} font-size="${fontSize}" font-weight="${fontWeight}" fill="#171310">${escapeHtml(line)}</text>`);
+          svgParts.push(`<text x="${xPos}" y="${top + (i + 1) * lineH}" text-anchor="${anchor}" font-family="${FONT}" font-size="${fontSize}" font-weight="${fontWeight}" fill="#171310">${escapeHtml(line)}</text>`);
         });
       } else if (b.type === 'separator') {
-        svgParts.push(`<text x="${W/2}" y="${top + 12}" text-anchor="middle" font-family=${FONT} font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`);
+        svgParts.push(`<text x="${W/2}" y="${top + 12}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`);
       } else if (b.type === 'photo') {
         svgParts.push(`<rect x="${PAD}" y="${top + 4}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`);
         composites.push({ input: photoBuffer, top: top + 4, left: PAD });
@@ -232,7 +232,7 @@ app.get('/p/:id/download', async (req, res) => {
       // feed: just spacing, nothing to render
     }
 
-    svgParts.push(`<text x="${W/2}" y="${receiptLabelY}" text-anchor="middle" font-family=${FONT} font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`);
+    svgParts.push(`<text x="${W/2}" y="${receiptLabelY}" text-anchor="middle" font-family="${FONT}" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`);
     svgParts.push(`</svg>`);
 
     const bgBuffer = await sharp(Buffer.from(svgParts.join('\n'))).png().toBuffer();
