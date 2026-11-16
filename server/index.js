@@ -104,7 +104,7 @@ app.get('/gallery', (req, res) => {
   .dl:hover{color:#f0ece8;}
   .card.selected{outline:2px solid #f0ece8;}
   .card .check{position:absolute;top:6px;left:6px;width:18px;height:18px;border:1.5px solid rgba(240,236,232,0.5);
-    background:rgba(27,25,21,0.6);display:flex;align-items:center;justify-content:center;pointer-events:none;}
+    background:rgba(27,25,21,0.6);display:flex;align-items:center;justify-content:center;z-index:2;}
   .card.selected .check::after{content:'';width:10px;height:10px;background:#f0ece8;display:block;}
   .card{position:relative;}
   .bulk-bar{position:fixed;bottom:0;left:0;right:0;background:#262118;border-top:1px solid rgba(240,236,232,0.1);
