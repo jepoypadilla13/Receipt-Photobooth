@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const os = require('os');
+const sharp = require('sharp');
 
 const photosRouter = require('./routes/photos');
 const settingsRouter = require('./routes/settings');
@@ -57,7 +58,7 @@ app.get('/gallery', (req, res) => {
         <span class="time">${escapeHtml(date)} · ${escapeHtml(time)}</span>
       </div>
       <button class="copy" data-url="${escapeHtml(shareUrl)}" onclick="copyLink(this)">Copy link</button>
-      <a class="copy" href="${escapeHtml(thumb)}" download>Download</a>
+      <a class="copy" href="/p/${escapeHtml(entry.id)}/download">Download</a>
     </div>`;
   }).join('');
 
@@ -114,6 +115,108 @@ function copyLink(btn) {
 }
 </script>
 </body></html>`);
+});
+
+// Wrap text into lines of at most maxChars characters (word-aware).
+function wrapText(text, maxChars) {
+  const words = text.split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const candidate = line ? line + ' ' + word : word;
+    if (candidate.length > maxChars) {
+      if (line) lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// Generates the receipt card as a PNG image using sharp + SVG compositing.
+app.get('/p/:id/download', async (req, res) => {
+  try {
+    const entry = readPhotosIndex().find(e => e.id === req.params.id);
+    if (!entry) return res.status(404).send('Not found');
+
+    const snap = entry.brandSnapshot || {};
+    const s = getSettings();
+    const eventName = (snap.eventName || s.eventName || 'Sulyap').toUpperCase();
+    const subtitleRaw = (snap.subtitle || '').toUpperCase();
+    const footerRaw = snap.footer || s.footer || 'Thanks for the memory';
+    const date = new Date(entry.timestamp).toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' });
+    const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
+
+    const W = 400;
+    const PAD = 24;
+    const photoW = W - PAD * 2;
+
+    const photoPath = path.join(UPLOADS_DIR, entry.filename);
+    const photoMeta = await sharp(photoPath).metadata();
+    const photoH = Math.round(photoW * (photoMeta.height / photoMeta.width));
+
+    const photoBuffer = await sharp(photoPath)
+      .resize(photoW)
+      .grayscale()
+      .png()
+      .toBuffer();
+
+    const subtitleLines = subtitleRaw ? wrapText(subtitleRaw, 32) : [];
+    const footerLines = wrapText(footerRaw, 36);
+
+    // Calculate y positions for each element
+    let y = PAD;
+    const dateY = y + 14; y += 22;
+    const eventY = y + 20; y += 28;
+    const subtitleYs = subtitleLines.map(() => { const sy = y + 15; y += 20; return sy; });
+    if (subtitleLines.length) y += 6;
+    const sep1Y = y + 10; y += 20;
+    const photoTop = y; y += photoH;
+    y += 10;
+    const sep2Y = y + 10; y += 20;
+    y += 6;
+    const footerYs = footerLines.map(() => { const fy = y + 15; y += 20; return fy; });
+    y += 10;
+    const sep3Y = y + 10; y += 20;
+    y += 4;
+    const receiptY = y + 12; y += 20;
+    const totalH = y + PAD;
+
+    const sep = escapeHtml('- '.repeat(22).trim());
+
+    const svgParts = [
+      `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
+      `<rect width="${W}" height="${totalH}" fill="white"/>`,
+      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="monospace" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
+      `<text x="${W/2}" y="${eventY}" text-anchor="middle" font-family="monospace" font-size="18" font-weight="bold" fill="#171310">${escapeHtml(eventName)}</text>`,
+      ...subtitleLines.map((line, i) =>
+        `<text x="${W/2}" y="${subtitleYs[i]}" text-anchor="middle" font-family="monospace" font-size="12" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
+      ),
+      `<text x="${W/2}" y="${sep1Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      `<rect x="${PAD}" y="${photoTop}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`,
+      `<text x="${W/2}" y="${sep2Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      ...footerLines.map((line, i) =>
+        `<text x="${W/2}" y="${footerYs[i]}" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
+      ),
+      `<text x="${W/2}" y="${sep3Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      `<text x="${W/2}" y="${receiptY}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`,
+      `</svg>`,
+    ];
+
+    const bgBuffer = await sharp(Buffer.from(svgParts.join('\n'))).png().toBuffer();
+    const finalBuffer = await sharp(bgBuffer)
+      .composite([{ input: photoBuffer, top: photoTop, left: PAD }])
+      .png()
+      .toBuffer();
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `attachment; filename="receipt-${receiptNum}.png"`);
+    res.send(finalBuffer);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
 });
 
 // Public receipt-styled share page for QR scans.
@@ -196,7 +299,7 @@ app.get('/p/:id', (req, res) => {
     <div class="date">${escapeHtml(date)}</div>
     ${renderTemplateBlocks(template, photoUrl)}
     <div class="meta">Receipt #${escapeHtml(entry.id.replace(/_strip|_grid/,'').slice(-6))}</div>
-    <a class="save" href="${photoUrl}" download>Save photo</a>
+    <a class="save" href="/p/${escapeHtml(entry.id)}/download">Save photo</a>
   </main>
 </body></html>`);
 });
