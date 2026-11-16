@@ -57,6 +57,7 @@ app.get('/gallery', (req, res) => {
         <span class="time">${escapeHtml(date)} · ${escapeHtml(time)}</span>
       </div>
       <button class="copy" data-url="${escapeHtml(shareUrl)}" onclick="copyLink(this)">Copy link</button>
+      <a class="copy" href="${escapeHtml(thumb)}" download>Download</a>
     </div>`;
   }).join('');
 
