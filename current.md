@@ -1,81 +1,85 @@
-# Receipt Photobooth — Current State (2026-11-13)
-
-Live snapshot of the app as deployed, 1 day before DevFest Bacolod.
+# Receipt Photobooth — Current State (2026-11-17)
 
 ## Deploy architecture
 
-- **Public URL**: `https://photobooth.jepoybiz.com`
+- **Public URL**: `https://sulyapbooth.jepoybiz.com`
 - **Serves**: Hetzner (`root@128.140.33.137`, Docker container `receipt-photobooth`)
-- **Cloudflare tunnel**: `sulyapbooth` (UUID `ee5115fa-7811-43e5-93b9-51f83506b903`) — runs as sidecar container `receipt-photobooth-tunnel` on Hetzner
-- **Mac tunnel + Node server**: killed. Mac is free to go anywhere during event.
-- **Repo on Hetzner**: `/opt/photobooth/` (NOT a git repo; files pushed via scp)
+- **Cloudflare tunnel**: sidecar container `receipt-photobooth-tunnel` on Hetzner
+- **Repo**: `https://github.com/jepoypadilla13/Receipt-Photobooth.git`
 - **Deploy a change**:
   ```
-  scp <local-file> root@128.140.33.137:/opt/photobooth/<path>
-  ssh root@128.140.33.137 'cd /opt/photobooth && docker compose up -d --build photobooth'
+  rsync -az --delete --exclude 'node_modules' --exclude '.git' \
+    --exclude 'server/node_modules' --exclude 'server/uploads' \
+    --exclude '.expo' --exclude 'ios' --exclude 'android' \
+    --exclude '.claude' --exclude '*.apk' --exclude '.env' --exclude 'data' \
+    -e ssh ./ root@128.140.33.137:/opt/photobooth/
+  ssh root@128.140.33.137 'cd /opt/photobooth && docker compose up -d --build'
   ```
 - **Hetzner `.env`**: `AUTH_ENABLED=false`, `ADMIN_TOKEN=…`, `TUNNEL_TOKEN=…`, `TIMEZONE=Asia/Manila`
 - **Data volumes** (persisted on Hetzner host):
   - `/opt/photobooth/data/uploads/` → `/app/uploads` (photos)
   - `/opt/photobooth/data/` → `/app/data` (settings.json)
+- **Port binding**: `3005:3005` (exposed on all interfaces for LAN access — changed from `127.0.0.1:3005:3005`)
 
-## APK
+## Current APK (Expo — still active)
 
-- Points at `https://photobooth.jepoybiz.com` (hardcoded in `src/WebViewScreen.tsx:23`)
+- Points at `https://sulyapbooth.jepoybiz.com` (hardcoded in `src/WebViewScreen.tsx:23`)
 - Native bridge exposes `usbList/usbConnect/usbDisconnect/usbIsConnected/usbPrintBytes` + BLE equivalents
 - USB tuning: `USB_CHUNK_SIZE = 1024`, `USB_CHUNK_DELAY_MS = 5` (`src/lib/usb-printer.ts`)
-- Current build: 1.0.3, `newArchEnabled: true`, `expo-updates` wired for OTA (branch `preview`)
-- **Tag "Use by default for this USB device"** on first USB permission dialog so Android auto-launches the app on printer replug.
+- **Offline limitation**: requires internet to load (Cloudflare Tunnel). USB prints fine once loaded.
+- **WebView cache**: service worker at `photobooth-shell-v47` — clear app cache in Android Settings if old code persists
+
+## Capacitor port (in progress)
+
+- `capacitor-app/` committed to main — Capacitor 6 Android project
+- `UsbPrinterPlugin.kt` — Kotlin USB Host API plugin
+- **Spike status**: code ready, needs `npx cap add android` + Android Studio build on desktop PC
+- **Next**: test USB print from Capacitor app, then implement online/offline hybrid (Hetzner when online, bundle when offline)
+- See `capacitor-app/SETUP.md` for build steps
 
 ## Admin PWA (`server/public/index.html`) — current state
 
+### Layouts
+- **Classic, Minimal, Portrait, Elegant** — standard receipt layouts, selectable in layout picker
+- **Boarding Pass** — WIP, hidden from layout picker (commented out in `DEFAULT_THEME_PRESETS` and `RECEIPT_LAYOUTS`). Code is in `offline.js:buildBoardingPassReceipt` — custom portrait canvas layout matching ticket design (barcode strip | FROM/TO/FLIGHT/GATE/SEAT | BOARDING PASS rotated). Uncomment both entries to re-enable.
+- Receipt preview panel hidden from layout picker screen
+- Custom layout blocks override preset per-session
+
 ### Home / idle screen
-- Classic receipt card with `<h1 id="idleBrand">Sulyap</h1>` wordmark + `#idleSubtitle` ("Est. 2026 · Vol. 01") + "tap anywhere to begin"
-- **Instagram QR block** between subtitle and tap text: `/img/ig-qr.png` at 200×200, "Scan to follow **@sulyapphotobooth**" caption
+- Sulyap wordmark + "Est. 2026 · Vol. 01" + "tap anywhere to begin"
+- Instagram QR block: `/img/ig-qr.png` at 200×200, "Scan to follow @sulyapphotobooth"
 - Settings gear bottom-left
-- Experimental Canva hero / vintage paper / HTML-rendered variant was prototyped then reverted — original receipt card is back.
+
+### Gallery (`/gallery`)
+- Server-rendered grid of all photos, newest first
+- Per-photo: thumbnail, copy link, download (receipt PNG)
+- Bulk download as ZIP with checkbox selection + shift-click range
+- Receipt PNG generated server-side via `sharp` + SVG using `templateSnapshot` blocks
+
+### Digital copy (`/p/:id`)
+- Receipt-card page shown when guests scan the QR
+- Photo is grayscale (matches printed B&W)
+- Download button generates receipt PNG (same as gallery)
+- **QR screen auto-return disabled** — stays up until operator taps Done (no countdown timer)
 
 ### Status UI
-- **Top-right status chip** (`#statusStrip`: Printer / Online / Sync badge) — now **hidden except on Settings screen** (CSS: `body:not(:has(#screen-settings.screen.active)) #statusStrip { display:none !important; }`)
-- **Top "Printer disconnected" banner** (`#printerStatusBanner`) — now:
-  - Hidden on idle screen (CSS: `body:has(#screen-idle.screen.active) #printerStatusBanner { display:none !important; }`)
-  - Re-styled as a draggable rounded pill, centered top by default, drag anywhere horizontally; position saved to `localStorage['printerBanner_left']`
-  - Drag wiring is pointerdown/move/up on the banner element (ignores clicks on inner buttons)
-
-### Digital copy (`/p/:id`) — `server/index.js:63`
-- Receipt-card page shown when guests scan the QR
-- **Photo is grayscale**: `.b-photo img { filter:grayscale(1) contrast(1.05); }` (server/index.js:104) so it visually matches the printed B&W dither
+- Status chip hidden except on Settings screen
+- Printer banner: draggable red pill, hidden on idle screen
+  - Shows "Printer disconnected" on disconnect, "Print failed" on print error
+  - Print failures force the banner open (bypasses dismiss mute)
+  - USB auto-reconnects silently every 20s before showing the banner
+  - Monitor polls every 5s (was 15s)
 
 ### PIN gate on Settings
-- Already implemented: `enterSettings()` at `index.html:3987` prompts for a 4-digit PIN when `localStorage['photobooth_pin']` is set
-- Set/change/clear PIN from Settings → Security tab
-
-### Null-guarded `applyBranding`
-- `idleBrand` / `idleSubtitle` updates in `applyBranding()` are null-guarded (survives if home-screen DOM is restructured)
+- 4-digit PIN via `localStorage['photobooth_pin']`
 
 ## Printer
-
-- Mode: `connectionMode: 'usb'` in `/opt/photobooth/data/settings.json`
+- Mode: `connectionMode: 'usb'`
 - usbVendorId `1048` / usbProductId `20497`
-- Receipt template in settings.json still has the pre-DevFest "COCO VERDE / November 12 2026 / DJI OSMO BrennFlix / @sulyap.photobooth" copy — **operator will edit live on-site via admin PWA → Settings → Receipt Layout**
-
-## Asset files (served from `/img/`)
-
-- `sulyap-hero.png` (1.7 MB — unused after revert, safe to delete)
-- `sulyap-portraits.png` (528 KB — unused after revert, safe to delete)
-- `sulyap-paper.jpg` (1.5 MB — unused after revert, safe to delete)
-- `ig-qr.png` (1.9 MB — **in use** on home screen)
+- Printer model: RP30A
 
 ## Kiosk / event notes
-
 - Kiosk: wooden box, tablet in top portrait window, printer slot below
-- Use Android **Screen Pinning** (Settings → Security → Pin windows → ON + "Ask for PIN before unpinning") to lock guests into the app. Exit: hold Back + Recents + PIN.
-- Tablet: Settings → Display → Screen timeout → longest. DND ON. Volume muted.
-- Mac can go anywhere (not serving the domain anymore).
-
-## Unchanged / long-standing items
-
-- Dither pipeline: client-side in `offline.js::buildReceipt`, threshold 125, pre-dither filter `blur(0.6px) brightness(1.2) contrast(0.85)`, `× 1.15 + 10` boost
-- Auth: `AUTH_ENABLED=false` (APK-only guest access, acceptable for a 1-day event)
-- Template snapshot stored on upload; `/p/:id` prefers `entry.templateSnapshot` over current settings so old QRs render correctly
-- BLE path: still available in code, not the active mode
+- Android Screen Pinning to lock guests into the app
+- Tablet: longest screen timeout, DND ON, volume muted
+- Current event: UNO-R (until 2026-11-20)
