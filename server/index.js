@@ -135,7 +135,7 @@ function wrapText(text, maxChars) {
   return lines;
 }
 
-// Generates the receipt card as a PNG image using sharp + SVG compositing.
+// Generates the receipt card as a PNG — renders the same template blocks as the /p/:id page.
 app.get('/p/:id/download', async (req, res) => {
   try {
     const entry = readPhotosIndex().find(e => e.id === req.params.id);
@@ -143,73 +143,102 @@ app.get('/p/:id/download', async (req, res) => {
 
     const snap = entry.brandSnapshot || {};
     const s = getSettings();
-    const eventName = (snap.eventName || s.eventName || 'Sulyap').toUpperCase();
-    const subtitleRaw = (snap.subtitle || '').toUpperCase();
-    const footerRaw = snap.footer || s.footer || 'Thanks for the memory';
+    const eventName = snap.eventName || s.eventName || 'Sulyap';
     const date = new Date(entry.timestamp).toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' });
     const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
+
+    // Same block resolution as /p/:id
+    const blocks = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
+      ? entry.templateSnapshot
+      : [
+          { type: 'text', text: eventName, align: 'center', bold: true, double: true },
+          snap.subtitle ? { type: 'text', text: snap.subtitle, align: 'center' } : null,
+          { type: 'separator', char: '-' },
+          { type: 'photo' },
+          { type: 'separator', char: '-' },
+          { type: 'text', text: (snap.footer || s.footer || 'Thanks for the memory'), align: 'center', bold: true },
+          { type: 'feed', lines: 2 },
+        ].filter(Boolean);
 
     const W = 400;
     const PAD = 24;
     const photoW = W - PAD * 2;
+    const FONT = `'DejaVu Sans Mono',monospace`;
+    const sep = escapeHtml('- '.repeat(22).trim());
 
     const photoPath = path.join(UPLOADS_DIR, entry.filename);
     const photoMeta = await sharp(photoPath).metadata();
     const photoH = Math.round(photoW * (photoMeta.height / photoMeta.width));
+    const photoBuffer = await sharp(photoPath).resize(photoW).grayscale().png().toBuffer();
 
-    const photoBuffer = await sharp(photoPath)
-      .resize(photoW)
-      .grayscale()
-      .png()
-      .toBuffer();
+    // Measure each block's height before rendering
+    function blockHeight(b) {
+      if (!b || typeof b !== 'object') return 0;
+      if (b.type === 'text') {
+        const charsPerLine = b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38);
+        const lines = wrapText(String(b.text || ''), charsPerLine);
+        return lines.length * (b.double ? 26 : 18) + 6;
+      }
+      if (b.type === 'separator') return 18;
+      if (b.type === 'feed') return Math.max(1, Math.min(8, Number(b.lines) || 1)) * 10;
+      if (b.type === 'photo') return photoH + 8;
+      if (b.type === 'logo') return 70;
+      return 0;
+    }
 
-    const subtitleLines = subtitleRaw ? wrapText(subtitleRaw, 32) : [];
-    const footerLines = wrapText(footerRaw, 36);
-
-    // Calculate y positions for each element
+    // Assign top positions
     let y = PAD;
     const dateY = y + 14; y += 22;
-    const eventY = y + 20; y += 28;
-    const subtitleYs = subtitleLines.map(() => { const sy = y + 15; y += 20; return sy; });
-    if (subtitleLines.length) y += 6;
-    const sep1Y = y + 10; y += 20;
-    const photoTop = y; y += photoH;
-    y += 10;
-    const sep2Y = y + 10; y += 20;
-    y += 6;
-    const footerYs = footerLines.map(() => { const fy = y + 15; y += 20; return fy; });
-    y += 10;
-    const sep3Y = y + 10; y += 20;
-    y += 4;
-    const receiptY = y + 12; y += 20;
+    const positioned = blocks.map(b => { const top = y; y += blockHeight(b); return { b, top }; });
+    y += 8;
+    const receiptLabelY = y + 12; y += 20;
     const totalH = y + PAD;
-
-    const sep = escapeHtml('- '.repeat(22).trim());
 
     const svgParts = [
       `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
       `<rect width="${W}" height="${totalH}" fill="white"/>`,
-      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
-      `<text x="${W/2}" y="${eventY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="18" font-weight="bold" fill="#171310">${escapeHtml(eventName)}</text>`,
-      ...subtitleLines.map((line, i) =>
-        `<text x="${W/2}" y="${subtitleYs[i]}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="12" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
-      ),
-      `<text x="${W/2}" y="${sep1Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
-      `<rect x="${PAD}" y="${photoTop}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`,
-      `<text x="${W/2}" y="${sep2Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
-      ...footerLines.map((line, i) =>
-        `<text x="${W/2}" y="${footerYs[i]}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="13" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
-      ),
-      `<text x="${W/2}" y="${sep3Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
-      `<text x="${W/2}" y="${receiptY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`,
-      `</svg>`,
+      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family=${FONT} font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
     ];
+    const composites = [];
+
+    for (const { b, top } of positioned) {
+      if (!b || typeof b !== 'object') continue;
+
+      if (b.type === 'text') {
+        const charsPerLine = b.double ? (b.bold ? 20 : 22) : (b.bold ? 36 : 38);
+        const lines = wrapText(String(b.text || ''), charsPerLine);
+        const lineH = b.double ? 26 : 18;
+        const fontSize = b.double ? 18 : 13;
+        const fontWeight = b.bold ? 'bold' : 'normal';
+        const align = b.align === 'left' ? 'left' : b.align === 'right' ? 'right' : 'center';
+        const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
+        const xPos = align === 'left' ? PAD : align === 'right' ? W - PAD : W / 2;
+        lines.forEach((line, i) => {
+          svgParts.push(`<text x="${xPos}" y="${top + (i + 1) * lineH}" text-anchor="${anchor}" font-family=${FONT} font-size="${fontSize}" font-weight="${fontWeight}" fill="#171310">${escapeHtml(line)}</text>`);
+        });
+      } else if (b.type === 'separator') {
+        svgParts.push(`<text x="${W/2}" y="${top + 12}" text-anchor="middle" font-family=${FONT} font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`);
+      } else if (b.type === 'photo') {
+        svgParts.push(`<rect x="${PAD}" y="${top + 4}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`);
+        composites.push({ input: photoBuffer, top: top + 4, left: PAD });
+      } else if (b.type === 'logo') {
+        const logoPath = path.join(UPLOADS_DIR, '_logo.png');
+        if (fs.existsSync(logoPath)) {
+          const logoBuf = await sharp(logoPath).resize(160, 50, { fit: 'inside' }).png().toBuffer();
+          const lm = await sharp(logoBuf).metadata();
+          composites.push({ input: logoBuf, top: top + 10, left: Math.round((W - lm.width) / 2) });
+        }
+      }
+      // feed: just spacing, nothing to render
+    }
+
+    svgParts.push(`<text x="${W/2}" y="${receiptLabelY}" text-anchor="middle" font-family=${FONT} font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`);
+    svgParts.push(`</svg>`);
 
     const bgBuffer = await sharp(Buffer.from(svgParts.join('\n'))).png().toBuffer();
-    const finalBuffer = await sharp(bgBuffer)
-      .composite([{ input: photoBuffer, top: photoTop, left: PAD }])
-      .png()
-      .toBuffer();
+    const finalBuffer = composites.length
+      ? await sharp(bgBuffer).composite(composites).png().toBuffer()
+      : bgBuffer;
 
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="receipt-${receiptNum}.png"`);
