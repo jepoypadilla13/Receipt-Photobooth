@@ -35,6 +35,86 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 // Public: tells the admin PWA whether to prompt for a token.
 app.get('/auth-status', (_req, res) => res.json({ enabled: AUTH_ENABLED }));
 
+// Public gallery — all photos taken, newest first. For posting on social so attendees can find their shot.
+app.get('/gallery', (req, res) => {
+  const entries = readPhotosIndex().slice().sort((a, b) => b.timestamp - a.timestamp);
+  const s = getSettings();
+  const eventName = s.eventName || 'Sulyap';
+  const baseUrl = `${req.protocol}://${req.get('host')}`;
+
+  const cards = entries.map(entry => {
+    const shareUrl = `${baseUrl}/p/${entry.id}`;
+    const thumb = `/uploads/${entry.filename}`;
+    const time = new Date(entry.timestamp).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const date = new Date(entry.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const label = entry.isStrip ? `Strip ×${entry.frameCount}` : entry.isGrid ? 'Grid 2×2' : 'Photo';
+    return `<div class="card">
+      <a href="${escapeHtml(shareUrl)}" target="_blank">
+        <img src="${escapeHtml(thumb)}" alt="" loading="lazy"/>
+      </a>
+      <div class="meta">
+        <span class="label">${escapeHtml(label)}</span>
+        <span class="time">${escapeHtml(date)} · ${escapeHtml(time)}</span>
+      </div>
+      <button class="copy" data-url="${escapeHtml(shareUrl)}" onclick="copyLink(this)">Copy link</button>
+    </div>`;
+  }).join('');
+
+  const empty = entries.length === 0
+    ? '<p class="empty">No photos yet.</p>'
+    : '';
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>${escapeHtml(eventName)} — gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:#1b1915;color:#f0ece8;font-family:'JetBrains Mono',monospace;}
+  header{padding:24px 20px 16px;border-bottom:1px solid rgba(240,236,232,0.1);}
+  header h1{margin:0;font-size:18px;letter-spacing:0.15em;text-transform:uppercase;}
+  header p{margin:4px 0 0;font-size:11px;color:rgba(240,236,232,0.45);letter-spacing:0.08em;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:20px;}
+  .card{background:#262118;display:flex;flex-direction:column;overflow:hidden;}
+  .card a{display:block;aspect-ratio:1;overflow:hidden;background:#1b1915;}
+  .card img{width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) contrast(1.05);transition:filter .2s;}
+  .card:hover img{filter:none;}
+  .meta{padding:8px 10px 4px;display:flex;flex-direction:column;gap:2px;}
+  .label{font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:rgba(240,236,232,0.5);}
+  .time{font-size:11px;color:rgba(240,236,232,0.7);}
+  .copy{margin:6px 10px 10px;padding:8px;background:transparent;border:1px solid rgba(240,236,232,0.2);
+    color:#f0ece8;font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.15em;
+    text-transform:uppercase;cursor:pointer;transition:background .15s,border-color .15s;}
+  .copy:hover{background:rgba(240,236,232,0.08);border-color:rgba(240,236,232,0.4);}
+  .copy.copied{color:#7fcf87;border-color:#7fcf87;}
+  .empty{padding:60px 20px;text-align:center;color:rgba(240,236,232,0.3);font-size:13px;letter-spacing:0.1em;}
+  .count{font-size:11px;color:rgba(240,236,232,0.4);padding:0 20px 8px;letter-spacing:0.08em;}
+</style>
+</head><body>
+<header>
+  <h1>${escapeHtml(eventName)}</h1>
+  <p>Scan a receipt QR code or find your photo below</p>
+</header>
+<div class="count">${entries.length} photo${entries.length !== 1 ? 's' : ''}</div>
+<div class="grid">${cards}</div>
+${empty}
+<script>
+function copyLink(btn) {
+  navigator.clipboard.writeText(btn.dataset.url).then(function() {
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(function(){ btn.textContent = 'Copy link'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+</script>
+</body></html>`);
+});
+
 // Public receipt-styled share page for QR scans.
 function renderTemplateBlocks(blocks, photoUrl) {
   const out = [];
