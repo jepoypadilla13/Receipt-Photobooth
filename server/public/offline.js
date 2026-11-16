@@ -267,12 +267,12 @@
     const threshold = settings.connectionMode === 'usb' ? 105 : 125;
 
     const PAD  = Math.round(W * 0.038);
-    const xs   = Math.round(W * 0.021);
-    const sm   = Math.round(W * 0.026);
-    const md   = Math.round(W * 0.031);
-    const lg   = Math.round(W * 0.042);
-    const xl   = Math.round(W * 0.056);
-    const xxl  = Math.round(W * 0.083);
+    const xs   = Math.round(W * 0.026);
+    const sm   = Math.round(W * 0.033);
+    const md   = Math.round(W * 0.042);
+    const lg   = Math.round(W * 0.052);
+    const xl   = Math.round(W * 0.069);
+    const xxl  = Math.round(W * 0.100);
     const MONO = '"JetBrains Mono", "Courier New", monospace';
 
     const fromCode  = settings.boardingFrom      || 'BCD';
@@ -301,8 +301,8 @@
       ctx.fillStyle = '#000';
       let x = bx;
       while (x < bx + bW) {
-        const barW = Math.max(1, Math.round(lcg() * 4));
-        const gap  = Math.max(1, Math.round(lcg() * 2));
+        const barW = 1 + Math.round(lcg() * 2);   // 1–3px bars
+        const gap  = 3 + Math.round(lcg() * 3);   // 3–6px gaps — cleaner look
         ctx.fillRect(x, top, barW, bH);
         x += barW + gap;
       }
@@ -378,7 +378,10 @@
       ctx.strokeStyle = '#000';
       ctx.lineWidth   = 2;
       ctx.strokeRect(0, y, W, ph);
+      ctx.save();
+      ctx.filter = 'brightness(1.4) contrast(0.85)';
       ctx.drawImage(photoImg, 0, y, W, ph);
+      ctx.restore();
       y += ph;
     }
     y += PAD / 2;
