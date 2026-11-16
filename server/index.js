@@ -58,7 +58,7 @@ app.get('/gallery', (req, res) => {
         <span class="time">${escapeHtml(date)} · ${escapeHtml(time)}</span>
       </div>
       <button class="copy" data-url="${escapeHtml(shareUrl)}" onclick="copyLink(this)">Copy link</button>
-      <a class="copy" href="/p/${escapeHtml(entry.id)}/download">Download</a>
+      <a class="dl" href="/p/${escapeHtml(entry.id)}/download">Download</a>
     </div>`;
   }).join('');
 
@@ -94,6 +94,10 @@ app.get('/gallery', (req, res) => {
     text-transform:uppercase;cursor:pointer;transition:background .15s,border-color .15s;}
   .copy:hover{background:rgba(240,236,232,0.08);border-color:rgba(240,236,232,0.4);}
   .copy.copied{color:#7fcf87;border-color:#7fcf87;}
+  .dl{display:block;margin:0 10px 10px;padding:8px;text-align:center;background:transparent;border:none;
+    color:rgba(240,236,232,0.45);font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:0.15em;
+    text-transform:uppercase;text-decoration:none;transition:color .15s;}
+  .dl:hover{color:#f0ece8;}
   .empty{padding:60px 20px;text-align:center;color:rgba(240,236,232,0.3);font-size:13px;letter-spacing:0.1em;}
   .count{font-size:11px;color:rgba(240,236,232,0.4);padding:0 20px 8px;letter-spacing:0.08em;}
 </style>
