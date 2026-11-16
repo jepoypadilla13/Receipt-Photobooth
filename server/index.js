@@ -50,7 +50,7 @@ app.get('/gallery', (req, res) => {
     const date = new Date(entry.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     const label = entry.isStrip ? `Strip ×${entry.frameCount}` : entry.isGrid ? 'Grid 2×2' : 'Photo';
     return `<div class="card">
-      <a href="${escapeHtml(shareUrl)}" target="_blank">
+      <a class="thumb" href="${escapeHtml(shareUrl)}" target="_blank">
         <img src="${escapeHtml(thumb)}" alt="" loading="lazy"/>
       </a>
       <div class="meta">
@@ -83,7 +83,7 @@ app.get('/gallery', (req, res) => {
   header p{margin:4px 0 0;font-size:11px;color:rgba(240,236,232,0.45);letter-spacing:0.08em;}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;padding:20px;}
   .card{background:#262118;display:flex;flex-direction:column;overflow:hidden;}
-  .card a{display:block;aspect-ratio:1;overflow:hidden;background:#1b1915;}
+  .card .thumb{display:block;aspect-ratio:1;overflow:hidden;background:#1b1915;}
   .card img{width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1) contrast(1.05);transition:filter .2s;}
   .card:hover img{filter:none;}
   .meta{padding:8px 10px 4px;display:flex;flex-direction:column;gap:2px;}
