@@ -3526,15 +3526,7 @@ function selectModeTile(mode) {
   document.getElementById('modeNextBtn').disabled = false;
   const layout = THEME_PRESETS.find(t => t.id === mode);
   const previewWrap = document.getElementById('layoutReceiptPreviewWrap');
-  if (layout && previewWrap) {
-    previewWrap.style.display = '';
-    const customs = loadReceiptCustoms();
-    const saved = customs[layout.id];
-    const blocks = Array.isArray(saved) && saved.length
-      ? saved
-      : layoutBlocksFor({ ...SETTINGS_CACHE, layoutId: layout.layoutId || 'classic' });
-    renderReceiptPreview('layoutReceiptPreviewBody', { blocks, photoMode: layout.mode || 'single' });
-  }
+  if (previewWrap) previewWrap.style.display = 'none';
 }
 
 function confirmModePick() {
