@@ -40,7 +40,7 @@ app.get('/auth-status', (_req, res) => res.json({ enabled: AUTH_ENABLED }));
 app.get('/gallery', (req, res) => {
   const entries = readPhotosIndex().slice().sort((a, b) => b.timestamp - a.timestamp);
   const s = getSettings();
-  const eventName = s.eventName || 'Sulyap';
+  const eventName = (entries[0]?.brandSnapshot?.eventName) || s.eventName || 'Sulyap';
   const baseUrl = `${req.protocol}://${req.get('host')}`;
 
   const cards = entries.map(entry => {
