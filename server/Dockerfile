@@ -7,7 +7,7 @@ WORKDIR /app
 # libusb-1.0-0 is needed at runtime for the `usb` npm package even on hosts
 # without a physical printer — the module tries to initialize on require.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libusb-1.0-0 \
+ && apt-get install -y --no-install-recommends libusb-1.0-0 fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./

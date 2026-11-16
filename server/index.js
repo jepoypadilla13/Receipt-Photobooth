@@ -189,19 +189,19 @@ app.get('/p/:id/download', async (req, res) => {
     const svgParts = [
       `<svg width="${W}" height="${totalH}" xmlns="http://www.w3.org/2000/svg">`,
       `<rect width="${W}" height="${totalH}" fill="white"/>`,
-      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="monospace" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
-      `<text x="${W/2}" y="${eventY}" text-anchor="middle" font-family="monospace" font-size="18" font-weight="bold" fill="#171310">${escapeHtml(eventName)}</text>`,
+      `<text x="${W/2}" y="${dateY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="12" fill="rgba(23,19,16,0.5)">${escapeHtml(date)}</text>`,
+      `<text x="${W/2}" y="${eventY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="18" font-weight="bold" fill="#171310">${escapeHtml(eventName)}</text>`,
       ...subtitleLines.map((line, i) =>
-        `<text x="${W/2}" y="${subtitleYs[i]}" text-anchor="middle" font-family="monospace" font-size="12" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
+        `<text x="${W/2}" y="${subtitleYs[i]}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="12" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
       ),
-      `<text x="${W/2}" y="${sep1Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      `<text x="${W/2}" y="${sep1Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
       `<rect x="${PAD}" y="${photoTop}" width="${photoW}" height="${photoH}" fill="#f5ede0"/>`,
-      `<text x="${W/2}" y="${sep2Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      `<text x="${W/2}" y="${sep2Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
       ...footerLines.map((line, i) =>
-        `<text x="${W/2}" y="${footerYs[i]}" text-anchor="middle" font-family="monospace" font-size="13" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
+        `<text x="${W/2}" y="${footerYs[i]}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="13" font-weight="bold" fill="#171310">${escapeHtml(line)}</text>`
       ),
-      `<text x="${W/2}" y="${sep3Y}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
-      `<text x="${W/2}" y="${receiptY}" text-anchor="middle" font-family="monospace" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`,
+      `<text x="${W/2}" y="${sep3Y}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.3)">${sep}</text>`,
+      `<text x="${W/2}" y="${receiptY}" text-anchor="middle" font-family="'DejaVu Sans Mono',monospace" font-size="10" fill="rgba(23,19,16,0.4)">RECEIPT #${escapeHtml(receiptNum)}</text>`,
       `</svg>`,
     ];
 
