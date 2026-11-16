@@ -13,8 +13,9 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN}
       NODE_OPTIONS: --max-old-space-size=384
     ports:
-      # localhost-only: Cloudflare Tunnel dials in locally; never expose to LAN/internet.
-      - "127.0.0.1:3005:3005"
+      # Exposed on all interfaces so the tablet can reach the server over LAN (offline mode).
+      # Cloudflare Tunnel still works — it dials localhost:3005 internally.
+      - "3005:3005"
     volumes:
       # Persist photos, gallery index, logo, and live settings across rebuilds.
       - ./data/uploads:/app/uploads

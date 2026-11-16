@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Sulyap USB Spike</title>
+  <script src="https://unpkg.com/@capacitor/core@6/dist/capacitor.js"></script>
+  <style>
+    body { font-family: monospace; padding: 24px; background: #f5f5f5; }
+    h1 { font-size: 20px; margin-bottom: 16px; }
+    button { display: block; width: 100%; padding: 14px; margin: 8px 0;
+             font-size: 16px; border: none; border-radius: 8px;
+             background: #1a1a1a; color: #fff; cursor: pointer; }
+    button:disabled { background: #999; }
+    pre { background: #fff; padding: 12px; border-radius: 8px;
+          font-size: 13px; white-space: pre-wrap; word-break: break-all;
+          min-height: 80px; border: 1px solid #ddd; }
+    .ok  { color: #2a7a2a; }
+    .err { color: #c00; }
+  </style>
+</head>
+<body>
+  <h1>✈ Sulyap USB Spike</h1>
+  <button id="btn-list">1. List USB Devices</button>
+  <button id="btn-connect" disabled>2. Connect Printer</button>
+  <button id="btn-print"   disabled>3. Test Print</button>
+  <button id="btn-disconnect" disabled>4. Disconnect</button>
+  <pre id="log">Waiting…</pre>
+
+  <script>
+    const log = document.getElementById('log');
+    function out(msg, cls) {
+      log.className = cls || '';
+      log.textContent = msg;
+    }
+
+    let selectedDevice = null;
+
+    // Bridge shim — same interface the PWA uses, backed by Capacitor plugin.
+    const { UsbPrinter } = Capacitor.Plugins;
+
+    document.getElementById('btn-list').onclick = async () => {
+      try {
+        const { devices } = await UsbPrinter.listDevices();
+        out(JSON.stringify(devices, null, 2), 'ok');
+        if (devices.length) {
+          selectedDevice = devices[0];
+          document.getElementById('btn-connect').disabled = false;
+        } else {
+          out('No USB devices found. Is the printer plugged in?', 'err');
+        }
+      } catch (e) {
+        out('listDevices error: ' + e.message, 'err');
+      }
+    };
+
+    document.getElementById('btn-connect').onclick = async () => {
+      try {
+        out('Requesting USB permission…');
+        await UsbPrinter.connect({
+          vendorId: selectedDevice.vendorId,
+          productId: selectedDevice.productId,
+        });
+        out('Connected to ' + selectedDevice.productName, 'ok');
+        document.getElementById('btn-print').disabled = false;
+        document.getElementById('btn-disconnect').disabled = false;
+      } catch (e) {
+        out('connect error: ' + e.message, 'err');
+      }
+    };
+
+    document.getElementById('btn-print').onclick = async () => {
+      try {
+        // Minimal ESC/POS: init + "SULYAP USB TEST\n\n\n" + cut
+        const ESC = 0x1B, GS = 0x1D;
+        const bytes = new Uint8Array([
+          ESC, 0x40,            // init
+          ESC, 0x61, 0x01,      // center align
+          ESC, 0x21, 0x30,      // double width + height
+          ...new TextEncoder().encode('SULYAP\n'),
+          ESC, 0x21, 0x00,      // normal size
+          ...new TextEncoder().encode('USB Spike Test\n'),
+          ...new TextEncoder().encode(new Date().toLocaleString() + '\n'),
+          0x0A, 0x0A, 0x0A,     // 3 line feeds
+          GS, 0x56, 0x41, 0x03, // cut
+        ]);
+        const b64 = btoa(String.fromCharCode(...bytes));
+        out('Printing…');
+        await UsbPrinter.print({ bytesBase64: b64 });
+        out('Printed!', 'ok');
+      } catch (e) {
+        out('print error: ' + e.message, 'err');
+      }
+    };
+
+    document.getElementById('btn-disconnect').onclick = async () => {
+      try {
+        await UsbPrinter.disconnect();
+        out('Disconnected', 'ok');
+        document.getElementById('btn-print').disabled = true;
+        document.getElementById('btn-disconnect').disabled = true;
+      } catch (e) {
+        out('disconnect error: ' + e.message, 'err');
+      }
+    };
+  </script>
+</body>
+</html>
