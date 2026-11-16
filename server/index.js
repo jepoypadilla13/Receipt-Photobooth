@@ -140,9 +140,19 @@ function copyLink(btn) {
     setTimeout(function(){ btn.textContent = 'Copy link'; btn.classList.remove('copied'); }, 2000);
   });
 }
+var lastIndex = -1;
 function toggleSelect(card, e) {
   if (e.target.closest('.copy,.dl')) return;
-  card.classList.toggle('selected');
+  var cards = Array.from(document.querySelectorAll('.card'));
+  var idx = cards.indexOf(card);
+  if (e.shiftKey && lastIndex >= 0) {
+    var from = Math.min(lastIndex, idx), to = Math.max(lastIndex, idx);
+    var selecting = !card.classList.contains('selected');
+    for (var i = from; i <= to; i++) cards[i].classList.toggle('selected', selecting);
+  } else {
+    card.classList.toggle('selected');
+    lastIndex = idx;
+  }
   updateBar();
 }
 function updateBar() {
