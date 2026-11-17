@@ -219,21 +219,29 @@ function wrapText(text, maxChars) {
 async function generateReceiptPng(entry, filter = 'bw') {
   const snap = entry.brandSnapshot || {};
   const s = getSettings();
-  const eventName = snap.eventName || s.eventName || 'Sulyap';
+  const templateTitle = Array.isArray(entry.templateSnapshot)
+    ? entry.templateSnapshot.find(b => b?.type === 'text' && b?.bold && b?.double)?.text : null;
+  const currentTemplateTitle = Array.isArray(s.template)
+    ? s.template.find(b => b?.type === 'text' && b?.bold && b?.double)?.text : null;
+  const eventName = templateTitle || currentTemplateTitle || snap.eventName || s.eventName || 'Sulyap';
   const date = new Date(entry.timestamp).toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', year:'numeric' });
   const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
 
+  const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+  const isToday = entry.timestamp >= todayStart.getTime();
   const blocks = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
     ? entry.templateSnapshot
-    : [
-        { type: 'text', text: eventName, align: 'center', bold: true, double: true },
-        snap.subtitle ? { type: 'text', text: snap.subtitle, align: 'center' } : null,
-        { type: 'separator', char: '-' },
-        { type: 'photo' },
-        { type: 'separator', char: '-' },
-        { type: 'text', text: (snap.footer || s.footer || 'Thanks for the memory'), align: 'center', bold: true },
-        { type: 'feed', lines: 2 },
-      ].filter(Boolean);
+    : (isToday && Array.isArray(s.template) && s.template.length)
+      ? s.template
+      : [
+          { type: 'text', text: eventName, align: 'center', bold: true, double: true },
+          snap.subtitle ? { type: 'text', text: snap.subtitle, align: 'center' } : null,
+          { type: 'separator', char: '-' },
+          { type: 'photo' },
+          { type: 'separator', char: '-' },
+          { type: 'text', text: (snap.footer || s.footer || 'Thanks for the memory'), align: 'center', bold: true },
+          { type: 'feed', lines: 2 },
+        ].filter(Boolean);
 
   const W = 400, PAD = 24, photoW = W - PAD * 2;
   const FONT = `'DejaVu Sans Mono',monospace`;
