@@ -385,7 +385,10 @@ app.get('/p/:id', (req, res) => {
   const templateTitle = Array.isArray(entry.templateSnapshot)
     ? entry.templateSnapshot.find(b => b?.type === 'text' && b?.bold && b?.double)?.text
     : null;
-  const eventName = templateTitle || snap.eventName || s.eventName || 'Sulyap';
+  const currentTemplateTitle = Array.isArray(s.template)
+    ? s.template.find(b => b?.type === 'text' && b?.bold && b?.double)?.text
+    : null;
+  const eventName = templateTitle || currentTemplateTitle || snap.eventName || s.eventName || 'Sulyap';
   const photoUrl = `/uploads/${entry.filename}`;
   const date = new Date(entry.timestamp).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 
