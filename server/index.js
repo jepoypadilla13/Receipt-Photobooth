@@ -392,18 +392,24 @@ app.get('/p/:id', (req, res) => {
   const photoUrl = `/uploads/${entry.filename}`;
   const date = new Date(entry.timestamp).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 
-  // Prefer the exact template that was printed. Fallback = classic brand layout.
+  // Prefer the exact template that was printed.
+  // For photos taken today without a saved template, use the current settings template.
+  // Older photos fall back to a simple classic layout to avoid cross-event bleed.
+  const todayStart = new Date(); todayStart.setHours(0,0,0,0);
+  const isToday = entry.timestamp >= todayStart.getTime();
   const template = Array.isArray(entry.templateSnapshot) && entry.templateSnapshot.length
     ? entry.templateSnapshot
-    : [
-        { type:'text', text:eventName, align:'center', bold:true, double:true },
-        snap.subtitle ? { type:'text', text:snap.subtitle, align:'center' } : null,
-        { type:'separator', char:'-' },
-        { type:'photo' },
-        { type:'separator', char:'-' },
-        { type:'text', text:(snap.footer || s.footer || 'Thanks for the memory'), align:'center', bold:true },
-        { type:'feed', lines:2 },
-      ].filter(Boolean);
+    : (isToday && Array.isArray(s.template) && s.template.length)
+      ? s.template
+      : [
+          { type:'text', text:eventName, align:'center', bold:true, double:true },
+          snap.subtitle ? { type:'text', text:snap.subtitle, align:'center' } : null,
+          { type:'separator', char:'-' },
+          { type:'photo' },
+          { type:'separator', char:'-' },
+          { type:'text', text:(snap.footer || s.footer || 'Thanks for the memory'), align:'center', bold:true },
+          { type:'feed', lines:2 },
+        ].filter(Boolean);
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!doctype html>
