@@ -4571,7 +4571,13 @@ async function uploadSingle(blob) {
       loadGallery();
     } catch (e) {
       try {
-        await PhotoboothOffline.enqueueUpload('single', blob);
+        const brand = applySessionTemplate({ ...SETTINGS_CACHE });
+        const tpl = Array.isArray(brand.template) && brand.template.length
+          ? brand.template : (Array.isArray(TEMPLATE_DRAFT) ? TEMPLATE_DRAFT : null);
+        await PhotoboothOffline.enqueueUpload('single', blob, {
+          eventName: brand.eventName || '', subtitle: brand.subtitle || '',
+          footer: brand.footer || '', template: tpl || null,
+        });
         updateQueueIndicator();
       } catch (qe) {
         setStatus('Upload failed and could not be queued: ' + qe.message, true);
@@ -4652,7 +4658,13 @@ async function uploadMulti(blobs, mode, endpoint, urlKey) {
       loadGallery();
     } catch (e) {
       try {
-        await PhotoboothOffline.enqueueUpload(mode, blobs);
+        const brand = applySessionTemplate({ ...SETTINGS_CACHE });
+        const tpl = Array.isArray(brand.template) && brand.template.length
+          ? brand.template : (Array.isArray(TEMPLATE_DRAFT) ? TEMPLATE_DRAFT : null);
+        await PhotoboothOffline.enqueueUpload(mode, blobs, {
+          eventName: brand.eventName || '', subtitle: brand.subtitle || '',
+          footer: brand.footer || '', template: tpl || null,
+        });
         updateQueueIndicator();
       } catch (qe) {
         setStatus('Upload failed and could not be queued: ' + qe.message, true);

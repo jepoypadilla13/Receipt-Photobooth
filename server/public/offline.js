@@ -618,14 +618,15 @@
   async function getCachedSettings() { return (await kvGet('settings')) || null; }
   async function getCachedLogo()     { return (await kvGet('logo'))     || null; }
 
-  async function enqueueUpload(kind, blobs) {
+  async function enqueueUpload(kind, blobs, meta) {
     // kind: 'single' | 'strip' | 'grid'
+    // meta: { eventName, subtitle, footer, template } — snapshot of receipt settings at shoot time
     const existing = await queueList();
     if (existing.length >= QUEUE_CAP) {
       const overflow = existing.length - QUEUE_CAP + 1;
       for (let i = 0; i < overflow; i++) await queueRemove(existing[i].id);
     }
-    return queueAdd({ kind, blobs: Array.isArray(blobs) ? blobs : [blobs], ts: Date.now() });
+    return queueAdd({ kind, blobs: Array.isArray(blobs) ? blobs : [blobs], meta: meta || null, ts: Date.now() });
   }
 
   async function tryDrainQueue() {
@@ -647,6 +648,13 @@
         } else {
           url = '/api/photos/upload';
           fd.append('photo', blobs[0], `queued_${item.id}.jpg`);
+        }
+        if (item.meta) {
+          const m = item.meta;
+          if (m.eventName) fd.append('eventName', m.eventName);
+          if (m.subtitle)  fd.append('subtitle',  m.subtitle);
+          if (m.footer)    fd.append('footer',     m.footer);
+          if (m.template)  fd.append('template',   typeof m.template === 'string' ? m.template : JSON.stringify(m.template));
         }
         const r = await fetch(url, { method: 'POST', body: fd });
         if (r.ok) { await queueRemove(item.id); synced++; continue; }

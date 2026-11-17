@@ -382,7 +382,10 @@ app.get('/p/:id', (req, res) => {
   if (!entry) return res.status(404).send('Not found');
   const s = getSettings();
   const snap = entry.brandSnapshot || {};
-  const eventName = snap.eventName || s.eventName || 'Sulyap';
+  const templateTitle = Array.isArray(entry.templateSnapshot)
+    ? entry.templateSnapshot.find(b => b?.type === 'text' && b?.bold && b?.double)?.text
+    : null;
+  const eventName = templateTitle || snap.eventName || s.eventName || 'Sulyap';
   const photoUrl = `/uploads/${entry.filename}`;
   const date = new Date(entry.timestamp).toLocaleDateString(undefined, { weekday:'short', day:'numeric', month:'short', year:'numeric' });
 
