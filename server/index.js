@@ -216,7 +216,7 @@ function wrapText(text, maxChars) {
 }
 
 // Shared: render one receipt entry as a PNG buffer.
-async function generateReceiptPng(entry) {
+async function generateReceiptPng(entry, filter = 'bw') {
   const snap = entry.brandSnapshot || {};
   const s = getSettings();
   const eventName = snap.eventName || s.eventName || 'Sulyap';
@@ -242,7 +242,13 @@ async function generateReceiptPng(entry) {
   const photoPath = path.join(UPLOADS_DIR, entry.filename);
   const photoMeta = await sharp(photoPath).metadata();
   const photoH = Math.round(photoW * (photoMeta.height / photoMeta.width));
-  const photoBuffer = await sharp(photoPath).resize(photoW).grayscale().png().toBuffer();
+  let photoSharp = sharp(photoPath).resize(photoW);
+  if      (filter === 'bw')       photoSharp = photoSharp.grayscale();
+  else if (filter === 'sepia')    photoSharp = photoSharp.grayscale().tint({ r: 112, g: 76, b: 40 });
+  else if (filter === 'polaroid') photoSharp = photoSharp.modulate({ brightness: 1.08, saturation: 0.85 });
+  else if (filter === 'fade')     photoSharp = photoSharp.modulate({ brightness: 1.1, saturation: 0.35 }).linear(0.72, 25);
+  // 'color': no transform
+  const photoBuffer = await photoSharp.png().toBuffer();
 
   function blockHeight(b) {
     if (!b || typeof b !== 'object') return 0;
@@ -313,7 +319,9 @@ app.get('/p/:id/download', async (req, res) => {
     const entry = readPhotosIndex().find(e => e.id === req.params.id);
     if (!entry) return res.status(404).send('Not found');
     const receiptNum = entry.id.replace(/_strip|_grid/, '').slice(-6);
-    const buf = await generateReceiptPng(entry);
+    const allowed = ['bw','color','polaroid','sepia','fade'];
+    const filter = allowed.includes(req.query.filter) ? req.query.filter : 'bw';
+    const buf = await generateReceiptPng(entry, filter);
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Content-Disposition', `attachment; filename="receipt-${receiptNum}.png"`);
     res.send(buf);
@@ -430,12 +438,17 @@ app.get('/p/:id', (req, res) => {
   .b-text { line-height:1.35; margin:2px 0; font-family:'JetBrains Mono',monospace; }
   .b-sep { text-align:center; color:rgba(23,19,16,0.4); letter-spacing:0.05em; margin:4px 0; font-size:10px; overflow:hidden; white-space:nowrap; }
   .b-photo { margin:8px 0; background:#f5ede0; padding:4px; }
-  .b-photo img { width:100%; display:block; filter:grayscale(1) contrast(1.05); }
+  .b-photo img { width:100%; display:block; }
   .b-logo { display:flex; justify-content:center; margin:4px 0; }
   .b-logo img { max-width:60%; max-height:60px; object-fit:contain; }
   .meta { text-align:center; font-size:10px; color:rgba(23,19,16,0.45); letter-spacing:0.15em;
     text-transform:uppercase; margin-top:16px; padding-top:10px; border-top:1px dashed rgba(23,19,16,0.15); }
-  .save { display:block; text-align:center; margin:16px auto 0; padding:12px 20px;
+  .filters { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; padding:14px 0 2px; }
+  .filter-btn { padding:5px 13px; border-radius:999px; border:1.5px solid rgba(23,19,16,0.22);
+    background:transparent; font-family:'JetBrains Mono',monospace; font-size:10px;
+    letter-spacing:0.08em; cursor:pointer; color:#171310; text-transform:uppercase; transition:background 0.12s,color 0.12s; }
+  .filter-btn.active { background:#171310; color:#fff; border-color:#171310; }
+  .save { display:block; text-align:center; margin:12px auto 0; padding:12px 20px;
     background:#171310; color:#fff; border-radius:999px; text-decoration:none;
     font-size:12px; letter-spacing:0.2em; text-transform:uppercase; }
 </style>
@@ -444,8 +457,27 @@ app.get('/p/:id', (req, res) => {
     <div class="date">${escapeHtml(date)}</div>
     ${renderTemplateBlocks(template, photoUrl)}
     <div class="meta">Receipt #${escapeHtml(entry.id.replace(/_strip|_grid/,'').slice(-6))}</div>
-    <a class="save" href="/p/${escapeHtml(entry.id)}/download">Save photo</a>
+    <div class="filters">
+      <button class="filter-btn active" data-filter="bw"       data-css="grayscale(1) contrast(1.05)">B&amp;W</button>
+      <button class="filter-btn"        data-filter="color"    data-css="none">Color</button>
+      <button class="filter-btn"        data-filter="polaroid" data-css="contrast(0.9) brightness(1.08) saturate(0.85)">Polaroid</button>
+      <button class="filter-btn"        data-filter="sepia"    data-css="sepia(0.75) contrast(1.05)">Sepia</button>
+      <button class="filter-btn"        data-filter="fade"     data-css="contrast(0.75) brightness(1.1) saturate(0.35) grayscale(0.2)">Fade</button>
+    </div>
+    <a class="save" id="saveBtn" href="/p/${escapeHtml(entry.id)}/download?filter=bw">Save photo</a>
   </main>
+<script>
+  var img = document.querySelector('.b-photo img');
+  img.style.filter = 'grayscale(1) contrast(1.05)';
+  document.querySelectorAll('.filter-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.filter-btn').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      img.style.filter = btn.dataset.css === 'none' ? '' : btn.dataset.css;
+      document.getElementById('saveBtn').href = '/p/${escapeHtml(entry.id)}/download?filter=' + btn.dataset.filter;
+    });
+  });
+</script>
 </body></html>`);
 });
 
