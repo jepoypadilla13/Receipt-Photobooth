@@ -687,36 +687,23 @@ tailwind.config = {
   <div class="receipt animate-fade-up">
     <h1 class="r-brand" id="idleBrand">Sulyap</h1>
     <div class="r-sub" id="idleSubtitle">Est. 2026 · Vol. 01</div>
-    <div class="r-ig">
-      <img src="/img/ig-qr.png" alt="Follow @sulyapphotobooth on Instagram" />
-      <div class="r-ig-label">Scan to follow<br/><b>@sulyapphotobooth</b></div>
-    </div>
     <hr class="r-rule" style="margin-top: 20px;" />
     <div class="r-collab-label">Sulyap × Benson Market</div>
     <div class="r-collab-sub">Follow us first to get free photobooth</div>
-    <div class="r-ig" style="margin-top: 12px;">
-      <img src="/img/benson-market-qr.png" alt="Follow @bensonmarketbcd on Instagram" />
-      <div class="r-ig-label">Scan to follow<br/><b>@bensonmarketbcd</b></div>
+    <div class="r-qr-row">
+      <div class="r-qr-item">
+        <img src="/img/ig-qr.png" alt="Follow @sulyapphotobooth on Instagram" />
+        <div class="r-ig-label">Scan to follow<br/><b>@sulyapphotobooth</b></div>
+      </div>
+      <div class="r-qr-divider"></div>
+      <div class="r-qr-item">
+        <img src="/img/benson-market-qr.png" alt="Follow @bensonmarketbcd on Instagram" />
+        <div class="r-ig-label">Scan to follow<br/><b>@bensonmarketbcd</b></div>
+      </div>
     </div>
     <div class="r-tap">tap anywhere to begin</div>
   </div>
   <style>
-    #screen-idle .r-ig {
-      display: flex; flex-direction: column; align-items: center;
-      margin: 20px 0 0;
-    }
-    #screen-idle .r-ig img {
-      width: 200px; height: 200px; display: block;
-      padding: 8px; background: #fff;
-      border: 1px dashed rgba(23,19,16,0.45);
-    }
-    #screen-idle .r-ig-label {
-      margin-top: 10px;
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 11px; letter-spacing: 0.1em;
-      text-align: center; color: rgba(23,19,16,0.75);
-      line-height: 1.5;
-    }
     #screen-idle .r-collab-label {
       text-align: center;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
@@ -734,6 +721,35 @@ tailwind.config = {
       letter-spacing: 0.08em;
       color: rgba(23,19,16,0.65);
       margin-top: 4px;
+    }
+    #screen-idle .r-qr-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
+      margin-top: 16px;
+    }
+    #screen-idle .r-qr-item {
+      display: flex; flex-direction: column; align-items: center;
+      flex: 1;
+    }
+    #screen-idle .r-qr-item img {
+      width: 120px; height: 120px; display: block;
+      padding: 6px; background: #fff;
+      border: 1px dashed rgba(23,19,16,0.45);
+    }
+    #screen-idle .r-qr-divider {
+      width: 1px;
+      background: rgba(23,19,16,0.2);
+      align-self: stretch;
+      margin: 0 8px;
+    }
+    #screen-idle .r-ig-label {
+      margin-top: 8px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 10px; letter-spacing: 0.08em;
+      text-align: center; color: rgba(23,19,16,0.75);
+      line-height: 1.5;
     }
   </style>
 
