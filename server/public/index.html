@@ -520,14 +520,14 @@ tailwind.config = {
     #screen-idle .receipt {
       position: relative;
       width: 100%;
-      max-width: 420px;
+      max-width: min(96vw, 900px);
       margin-left: auto;
       margin-right: auto;
-      padding: 36px 28px 48px;
+      padding: clamp(28px, 5vw, 60px) clamp(24px, 5vw, 60px) clamp(48px, 7vw, 80px);
       background: #fdfaf2;
       color: #171310;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 13px;
+      font-size: clamp(13px, 1.6vw, 18px);
       line-height: 1.55;
       box-shadow:
         0 1px 0 rgba(23,19,16,0.04),
@@ -570,7 +570,7 @@ tailwind.config = {
       font-weight: 700;
       text-align: center;
       letter-spacing: 0.32em;
-      font-size: 32px;
+      font-size: clamp(32px, 6vw, 72px);
       margin: 8px 0 0;
       text-transform: uppercase;
       max-width: 100%;
@@ -737,7 +737,9 @@ tailwind.config = {
       flex: 1;
     }
     #screen-idle .r-qr-item img {
-      width: 120px; height: 120px; display: block;
+      width: clamp(120px, 18vw, 220px);
+      height: clamp(120px, 18vw, 220px);
+      display: block;
       padding: 6px; background: #fff;
       border: 1px dashed rgba(23,19,16,0.45);
     }
@@ -750,7 +752,7 @@ tailwind.config = {
     #screen-idle .r-ig-label {
       margin-top: 8px;
       font-family: 'JetBrains Mono', ui-monospace, monospace;
-      font-size: 10px; letter-spacing: 0.08em;
+      font-size: clamp(10px, 1.4vw, 15px); letter-spacing: 0.08em;
       text-align: center; color: rgba(23,19,16,0.75);
       line-height: 1.5;
     }
