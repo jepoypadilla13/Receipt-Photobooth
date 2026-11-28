@@ -82,4 +82,33 @@
 - Kiosk: wooden box, tablet in top portrait window, printer slot below
 - Android Screen Pinning to lock guests into the app
 - Tablet: longest screen timeout, DND ON, volume muted
-- Current event: UNO-R (until 2026-11-20)
+- Current event: **Paskuhan sa Saludad by The Spot Market** (2026-11-28)
+
+## Paskuhan event state (2026-11-28) — REVERT AFTER EVENT
+
+Hetzner server runtime config was changed for this event. **Code changes are committed, but runtime config (logo + template) only exists on the Hetzner host — revert via UI or PUT to `/api/settings` and `/api/logo` DELETE.**
+
+### Code changes shipped (keep or revert explicitly)
+- `da2410e` — idle screen: removed Benson Market collab block, Sulyap QR only
+- `e330bf3` — soft copy: `.b-logo img` full width (was 60% / 60px), `font-variant-ligatures:none` on `.b-text`
+- Untracked at time of event: `.r-collab-label`, `.r-collab-sub`, `.r-qr-divider` CSS orphans in `server/public/index.html` (styles unused after idle revert)
+
+### Runtime config on Hetzner (will reset to COCO VERDE defaults)
+- Logo PNG: `receipt-header.png` (576×320 crop from Canva — Paskuhan title + tagline + stars + corner snowflakes). Original Canva design: `https://www.canva.com/design/DAHcL9VBLUc/edit`
+- Template active (`/api/settings` PUT):
+  - logo → sep `-` → photo → sep `-` → "November 28, 2026" (bold center)
+  - "@sulyap.photobooth" (center) → feed 1
+  - ASCII tree 5 lines + "|||" trunk (center, bold)
+  - "~ MERRY CHRISTMAS ~" (bold center) → feed 3
+
+### To revert after the event
+1. Overwrite the logo: `curl -F "logo=@/path/to/original-logo.png" https://sulyapbooth.jepoybiz.com/api/logo` (or DELETE to remove)
+2. Restore template via PUT `/api/settings` with the original COCO VERDE blocks (or whatever the next event uses — reference `server/settings.json` in repo for the pre-event shape)
+3. Optional: revert `da2410e` to bring Benson back if the next collab needs it
+4. Optional: revert `e330bf3` if the soft-copy logo scaling was intentional at 60%
+
+### Local staged files (not deployed)
+- Desktop artifacts (safe to keep): `~/Desktop/receipt-paskuhan.png` (full Canva export), `~/Desktop/receipt-header.png` (cropped logo actually uploaded), `~/Desktop/receipt-mock.html` (early layout mock)
+
+### Known caveat
+- Printer pauses mid-photo on dense/dark images → thermal head throttling, not a bug. Consider lowering print density on the printer firmware if it becomes a complaint.
