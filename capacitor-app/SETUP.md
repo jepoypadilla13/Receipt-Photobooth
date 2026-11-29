@@ -17,9 +17,12 @@ npm install
 # 2. Add the Android platform (generates the android/ folder)
 npx cap add android
 
-# 3. Copy the USB plugin into the Android project
+# 3. Copy the USB plugin + device filter into the Android project
 cp -r android-plugin/src/main/java/com/sulyap/photobooth/plugins \
       android/app/src/main/java/com/sulyap/photobooth/
+mkdir -p android/app/src/main/res/xml
+cp android-plugin/src/main/res/xml/device_filter.xml \
+   android/app/src/main/res/xml/device_filter.xml
 
 # 4. Register the plugin in MainActivity.kt
 #    Open android/app/src/main/java/com/sulyap/photobooth/MainActivity.kt
@@ -32,13 +35,20 @@ cp -r android-plugin/src/main/java/com/sulyap/photobooth/plugins \
 #
 #    Import: import com.sulyap.photobooth.plugins.UsbPrinterPlugin
 
-# 5. Add USB permission to AndroidManifest.xml
-#    Inside <manifest>:
-#    <uses-feature android:name="android.hardware.usb.host" />
-#    Inside <application>:
-#    <intent-filter>
-#      <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"/>
-#    </intent-filter>
+# 5. Edit AndroidManifest.xml (android/app/src/main/AndroidManifest.xml)
+#
+#    Inside <manifest>, above <application>:
+#      <uses-feature android:name="android.hardware.usb.host" />
+#
+#    Inside the MainActivity <activity> tag (grants persistent USB permission
+#    across replugs + enables cold-launch when printer is attached):
+#
+#      <intent-filter>
+#        <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+#      </intent-filter>
+#      <meta-data
+#        android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+#        android:resource="@xml/device_filter" />
 
 # 6. Sync and open Android Studio
 npx cap sync android
