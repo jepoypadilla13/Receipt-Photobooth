@@ -32,6 +32,11 @@ class UsbPrinterPlugin : Plugin() {
     private var bulkOut: UsbEndpoint? = null
     private var connectedDevice: UsbDevice? = null
 
+    // Remembered after a successful connect so the attach receiver knows what to reconnect.
+    // Cleared only on explicit disconnect().
+    private var targetVendorId: Int? = null
+    private var targetProductId: Int? = null
+
     // Held across the async permission dialog so we can resolve it in the receiver.
     private var pendingConnectCall: PluginCall? = null
 
@@ -57,17 +62,66 @@ class UsbPrinterPlugin : Plugin() {
         }
     }
 
+    private val attachDetachReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val device: UsbDevice =
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+                else
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)) ?: return
+
+            val vid = targetVendorId ?: return
+            val pid = targetProductId ?: return
+            if (device.vendorId != vid || device.productId != pid) return
+
+            when (intent.action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                    val manager = usbManager ?: return
+                    if (!manager.hasPermission(device)) {
+                        // Permission not pre-granted; silently request so next attach works.
+                        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                            PendingIntent.FLAG_MUTABLE else 0
+                        val pi = PendingIntent.getBroadcast(context, 0,
+                            Intent(ACTION_USB_PERMISSION), flags)
+                        manager.requestPermission(device, pi)
+                        return
+                    }
+                    reopenDevice(device)
+                    notifyListeners("attached", JSObject()
+                        .put("vendorId", device.vendorId)
+                        .put("productId", device.productId))
+                }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    closeConnection()
+                    notifyListeners("detached", JSObject()
+                        .put("vendorId", device.vendorId)
+                        .put("productId", device.productId))
+                }
+            }
+        }
+    }
+
     override fun load() {
         usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
-        val filter = IntentFilter(ACTION_USB_PERMISSION)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-            context.registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else
-            context.registerReceiver(permissionReceiver, filter)
+
+        val permFilter = IntentFilter(ACTION_USB_PERMISSION)
+        val usbFilter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(permissionReceiver, permFilter, Context.RECEIVER_NOT_EXPORTED)
+            context.registerReceiver(attachDetachReceiver, usbFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(permissionReceiver, permFilter)
+            context.registerReceiver(attachDetachReceiver, usbFilter)
+        }
     }
 
     override fun handleOnDestroy() {
         try { context.unregisterReceiver(permissionReceiver) } catch (_: Exception) {}
+        try { context.unregisterReceiver(attachDetachReceiver) } catch (_: Exception) {}
         closeConnection()
     }
 
@@ -135,6 +189,8 @@ class UsbPrinterPlugin : Plugin() {
 
     @PluginMethod
     fun disconnect(call: PluginCall) {
+        targetVendorId = null
+        targetProductId = null
         closeConnection()
         call.resolve()
     }
@@ -175,9 +231,37 @@ class UsbPrinterPlugin : Plugin() {
         connection = conn
         bulkOut    = endpoint
         connectedDevice = device
+        targetVendorId = device.vendorId
+        targetProductId = device.productId
         call.resolve(JSObject()
             .put("vendorId",  device.vendorId)
             .put("productId", device.productId))
+    }
+
+    // Silent re-open used by the attach receiver — no PluginCall to resolve.
+    private fun reopenDevice(device: UsbDevice) {
+        val manager = usbManager ?: return
+        closeConnection()
+        val conn = manager.openDevice(device) ?: return
+
+        var endpoint: UsbEndpoint? = null
+        outer@ for (i in 0 until device.interfaceCount) {
+            val iface = device.getInterface(i)
+            if (!conn.claimInterface(iface, true)) continue
+            for (j in 0 until iface.endpointCount) {
+                val ep = iface.getEndpoint(j)
+                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                    ep.direction == UsbConstants.USB_DIR_OUT) {
+                    endpoint = ep
+                    break@outer
+                }
+            }
+        }
+        if (endpoint == null) { conn.close(); return }
+
+        connection = conn
+        bulkOut = endpoint
+        connectedDevice = device
     }
 
     private fun closeConnection() {
